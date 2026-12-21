@@ -15,7 +15,7 @@ module replay_tb;
     wire [15:0][15:0] pc;
     wire [15:0][19:0] seq;
     wire [15:0][63:0] decoded;
-    m16_cluster dut(.*);
+    npu_cluster dut(.*);
     reg [63:0] rom[0:1048575];
     reg [16:0] lengths[0:15];
     integer dma_due[0:63], v_due[0:255], acc_due[0:127];

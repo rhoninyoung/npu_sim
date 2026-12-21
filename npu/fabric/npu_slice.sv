@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Slice controller, single read burst, independent incoming write stream.
 // The final write beat must reserve the one-entry response slot.
-module m16_slice #(parameter logic [5:0] NODE=6) (
+module npu_slice #(parameter logic [5:0] NODE=6) (
     input wire clk,rst_n,
     input wire rd_valid,output wire rd_ready,input wire [29:0] rd_packet,
     output wire tx_valid,input wire tx_ready,output wire [1056:0] tx_packet,

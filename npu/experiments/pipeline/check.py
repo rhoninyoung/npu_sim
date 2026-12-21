@@ -16,8 +16,8 @@ from npu.isa import require, sha, write_json
 from npu.tile import check as tile
 
 BASELINE = ROOT/"runs/qualification/array1"
-PIPE = HERE.parent/"memory/m16_local_pipe.sv"
-BRIDGE = HERE/"m16_read_bridge.sv"
+PIPE = HERE.parent/"memory/npu_local_pipe.sv"
+BRIDGE = HERE/"npu_read_bridge.sv"
 TB = HERE/"pipeline_tb.sv"
 OPTIONS = {"baseline":None, "bridge":(0,0), "lsu":(1,0), "dma":(0,1), "both":(1,1)}
 DTYPES = ("fp16","bf16")
@@ -83,16 +83,16 @@ def compile_variant(work, dest, options):
     flags=[]
     if options is not None:
         lsu,dma=options
-        original=tile.HERE/"m16_tile.sv"
-        key="m16_local #(.BLOCKS(BLOCKS)) local_spm"
+        original=tile.HERE/"npu_tile.sv"
+        key="npu_local #(.BLOCKS(BLOCKS)) local_spm"
         source=original.read_text()
         require(source.count(key)==1,"BASELINE instantiation changed")
-        instance=f"m16_read_bridge #(.BLOCKS(BLOCKS),.PIPE_LSU(1'b{lsu}),.PIPE_DMA(1'b{dma})) local_spm"
+        instance=f"npu_read_bridge #(.BLOCKS(BLOCKS),.PIPE_LSU(1'b{lsu}),.PIPE_DMA(1'b{dma})) local_spm"
         copy=dest/original.name
         copy.write_text(source.replace(key,instance))
-        rtl=[f for f in rtl if f.name not in ("m16_local.sv","m16_tile.sv")]+[copy,BRIDGE,PIPE]
+        rtl=[f for f in rtl if f.name not in ("npu_local.sv","npu_tile.sv")]+[copy,BRIDGE,PIPE]
         flags=["-DBRIDGE"]
-    tile.invoke(["verilator","--lint-only","-Wall","--top-module","m16_array","-GCORES=1",*rtl],
+    tile.invoke(["verilator","--lint-only","-Wall","--top-module","npu_array","-GCORES=1",*rtl],
                 dest,"lint.log")
     binary=work/"run.vvp"
     tile.invoke(["iverilog","-g2012","-s","pipeline_tb",*flags,"-o",binary,*rtl,

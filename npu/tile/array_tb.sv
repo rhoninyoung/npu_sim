@@ -17,7 +17,7 @@ module array_tb #(parameter integer CORES=16);
     wire fault,idle,done;
     wire [35:0] read_fire,data_fire,ack_fire;
     reg [1023:0] shared[0:2047];
-    m16_array #(.CORES(CORES)) dut(
+    npu_array #(.CORES(CORES)) dut(
         .clk,.rst_n,.enable,.bf16(bf[0]),.shared_blocks(blocks[16:0]),.words,.insn,
         .pc,.seq,.issue,.halted,.conflict,.spm_fire,.decoded,.read_index(rd),.write_index(wr),
         .read_data,.write_data,.we,.fault,.idle,.done,.read_fire,.data_fire,.ack_fire);

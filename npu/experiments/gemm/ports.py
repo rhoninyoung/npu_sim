@@ -26,7 +26,7 @@ def run_one(d):
             drain=drain-12 if r==6 else drain+lat-stride
         t=1+fill+scheduled+drain
         out=d/f'ports{cfg}.bin'
-        model=ROOT/'build'/f'rtl{cfg}'/'Vm16_gemm'
+        model=ROOT/'build'/f'rtl{cfg}'/'Vnpu_gemm'
         counters=json.loads(subprocess.check_output([model,p['command'],d/'input.bin',out,'0','0','-']))
         require(counters['cycles']==t and counters['issue']==i and counters['stalls']==0,'cycles')
         require(counters['first_issue']==fill+2 and counters['fmas']==m*n*k,'launch/work')

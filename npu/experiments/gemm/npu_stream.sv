@@ -1,11 +1,11 @@
 `timescale 1ns/1ps
-// M16 N16 K16, 16 cores, II=1, ordered FP32 accumulation.
+// 16x16x16, 16 cores, II=1, ordered FP32 accumulation.
 // Reserved Mesh mode. Memory ports address 128-byte logical beats.
 // The domain enable also clocks the external memories and FMA pipelines.
 // Each command covers one row-major, blocked A|B|C image, beta=0.
 // RB and WB are transfer widths in 128 B beats, fixed at elaboration.
 // RB=1/2 and WB=1/2/4. The compute array and the ISA do not change.
-module m16_stream #(parameter integer RB=1, WB=1, LAT=16) (
+module npu_stream #(parameter integer RB=1, WB=1, LAT=16) (
  input wire clk, reset, fire, start, input wire [63:0] cmd,
  output logic busy, reject, output wire done, output logic bf,
  output wire [7:0] rd, output wire [17:0] ra[0:7], input wire [RB*1024-1:0] din[0:7],

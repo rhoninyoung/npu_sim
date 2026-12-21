@@ -1,4 +1,4 @@
-"""Opt-in native stream descriptor backend. Does not change mesh16.v0.2."""
+"""Opt-in native stream descriptor backend. Does not change npu.v0.2."""
 import json
 from pathlib import Path
 import torch

@@ -1,10 +1,10 @@
 `timescale 1ns/1ps
 module exp_tb;
-    import mesh16_fp::*;
+    import npu_fp::*;
     logic [31:0] x,code;
     wire [31:0] y;
     integer fd,output_fd,n,mode,i;
-    mesh16_exp_lane dut(.*);
+    npu_exp_lane dut(.*);
     initial begin
         fd=$fopen("input.txt","r");
         output_fd=$fopen("rtl.txt","w");

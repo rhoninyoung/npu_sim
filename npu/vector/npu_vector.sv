@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Single-issue vector tile. Each of 16 lanes owns one row of the output.
 // Input instruction is a NPU.v0.2 word and both sources are pre-read VLMs.
-module mesh16_vector (
+module npu_vector (
     input wire clk, rst_n, in_valid, in_bf16,
     output wire in_ready,
     input wire [63:0] in_word,
@@ -11,8 +11,8 @@ module mesh16_vector (
     output wire [3:0] out_dst,
     output wire [8191:0] out_data
 );
-    import mesh16_fp::*;
-    import mesh16_vec_fp::*;
+    import npu_fp::*;
+    import npu_vec_fp::*;
     localparam logic [7:0] ADD=48,SUB=49,MUL=50,MAX=51,MIN=52,
         RCP=54,RSQRT=55,TRANS=56,RSUM=57,RMAX=58,FIL=59,ROUND=60,ROW=61,COL=62,ZERO_TAIL=63;
 

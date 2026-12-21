@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // NPU v0.2, 64-bit experimental commands. Independent of the Python encoder.
 // Addresses are 512-byte indices, never byte addresses. LOOP/VFIL use the full low word.
-module m16_decode (
+module npu_decode (
     input wire [63:0] word,
     output wire [7:0] op, d, a, b,
     output wire [15:0] l, s,

@@ -20,7 +20,7 @@ sys.path.insert(0,str(ROOT))
 from npu.float.check import PKG, compile_sim, fp32, run, simulate, tool
 from npu.exp.coefficients import verify
 
-RTL=[PKG,ROOT/"npu/vector/mesh16_vec_fp.sv",SRC/"mesh16_exp.sv",SRC/"mesh16_exp_lane.sv"]
+RTL=[PKG,ROOT/"npu/vector/npu_vec_fp.sv",SRC/"npu_exp.sv",SRC/"npu_exp_lane.sv"]
 QNAN=0x7fc00000
 INF=0x7f800000
 SEED=0x16e00
@@ -135,7 +135,7 @@ def main():
     summary.write_text('{"status":"RUNNING"}\n')
     verify()
     run(out,[tool("verilator","verilator/5.054"),"--lint-only","-Wall",
-             "--top-module","mesh16_exp_lane",*RTL],"lint.log")
+             "--top-module","npu_exp_lane",*RTL],"lint.log")
     compile_sim(out,"exp_tb",RTL+[SRC/"exp_tb.sv"])
     run(out,["c++","-std=c++17","-O2","-fno-fast-math","-ffp-contract=off",
              SRC/"host.cpp","-o",out/"host"],"host_build.log")

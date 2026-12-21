@@ -2,7 +2,7 @@
 // Same 16 single-port banks as the baseline. Each reader has two response credits.
 // No combinational rsp_ready -> req_ready path. The bank result may bypass
 // the two holding registers or be saved when the consumer stalls.
-module m16_local_pipe #(parameter integer BLOCKS=64) (
+module npu_local_pipe #(parameter integer BLOCKS=64) (
     input wire clk, rst_n,
     input wire [2:0] valid, store,
     input wire [2:0][17:0] addr,

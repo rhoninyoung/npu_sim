@@ -51,7 +51,7 @@ def run_stage(name, path, mesh):
             run("fabric-"+case,PY,"npu/fabric/check.py",trial,path/("fabric-"+case))
     elif name=="standalone":
         run("control",PY,"npu/rtl/tests.py",path/"control","--long")
-        run("lint","verilator","--lint-only","--top-module","m16_cluster","-Wall",*sorted((ROOT/"rtl").glob("m16_*.sv")))
+        run("lint","verilator","--lint-only","--top-module","npu_cluster","-Wall",*sorted((ROOT/"rtl").glob("npu_*.sv")))
         run("float",PY,"npu/float/check.py",path/"float","--lanes",1,2,4,8,16)
         run("vector",PY,"npu/vector/check.py",path/"vector")
         run("float_square128",PY,"npu/float/feedback.py",path/"float_square128")
@@ -76,7 +76,7 @@ def run_stage(name, path, mesh):
     elif name=="local":
         local=path/"local"
         local.mkdir()
-        src=["npu/tile/m16_local.sv","npu/tile/local_tb.sv"]
+        src=["npu/tile/npu_local.sv","npu/tile/local_tb.sv"]
         run("local-icarus-build","iverilog","-g2012","-s","local_tb","-o",local/"local.vvp",*src)
         run("local-iverilog","vvp",local/"local.vvp")
         run("local-verilator-build","verilator","--binary","--timing","-Wall","-j","4","--Mdir",local/"obj",
@@ -106,7 +106,7 @@ def run_stage(name, path, mesh):
         second=Path(os.environ.get("NPU_FIXED_BUILD",ROOT.parent/"build-q56")).resolve()
         require(second!=BUILD,"fixed and host profiles need separate build directories")
         run("fixed-build","cmake","-S","npu","-B",second,"-DCMAKE_BUILD_TYPE=Release",
-            f"-DPython3_EXECUTABLE={PY}","-DMESH16_FIXED_EXP=ON")
+            f"-DPython3_EXECUTABLE={PY}","-DNPU_FIXED_EXP=ON")
         run("fixed-compile","cmake","--build",second,"-j4")
         run("fixed-ctest","ctest","--test-dir",second,"-V","--output-on-failure")
         run("fixed-scalar",PY,"npu/exp/fixed_check.py",path/"fixed-scalar")

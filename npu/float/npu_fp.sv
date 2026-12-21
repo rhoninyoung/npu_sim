@@ -2,7 +2,7 @@
 // NPU v0.2. Integer logic only. bf=1 selects bfloat16, bf=0 binary16.
 // RNE only. Subnormals preserved. All NaNs canonical positive quiet.
 // The arithmetic is combinational and intentionally unpipelined.
-package mesh16_fp;
+package npu_fp;
     localparam logic [31:0] QNAN = 32'h7fc0_0000;
 
     function automatic logic [15:0] narrow(input logic bf, input logic [31:0] x);

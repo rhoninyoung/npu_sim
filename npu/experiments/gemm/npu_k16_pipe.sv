@@ -2,12 +2,12 @@
 // One core, II=1. LAT=16 uses one FP32 FMA per lane per stage.
 // LAT=4 chains four rounded FMAs per stage to challenge the critical path.
 // Consumers must be >=LAT enabled edges apart. No arithmetic reassociation.
-module m16_k16_pipe #(parameter integer LAT=16)(
+module npu_k16_pipe #(parameter integer LAT=16)(
  input wire clk,clear,fire,bf,issue,zero_acc,last_k,
  input wire [5:0] slot, input wire [4095:0] a,b,
  output wire [4095:0] result, output wire valid, output wire [5:0] sid
 );
- import mesh16_fp::*;
+ import npu_fp::*;
  function automatic [8191:0] outer(input logic mode,input logic [4095:0] x,y,
                                     input logic [8191:0] ps,input integer s);
    for(integer i=0;i<16;i=i+1)
@@ -57,7 +57,7 @@ endmodule
 
 // ACTIVE is a verification knob. A partial run checks the indicated cores'
 // data and all addresses. The design configuration is always 16 cores.
-module m16_gemm #(parameter integer ACTIVE=16,RB=1,WB=1,LAT=16)(
+module npu_gemm #(parameter integer ACTIVE=16,RB=1,WB=1,LAT=16)(
  input wire clk,reset,fire,start,input wire [63:0] cmd,
  output wire busy,reject,done,output wire [7:0] rd,output wire [17:0] ra[0:7],
  input wire [RB*1024-1:0] din[0:7],output wire wr,output wire [17:0] wa[0:15],
@@ -67,12 +67,12 @@ module m16_gemm #(parameter integer ACTIVE=16,RB=1,WB=1,LAT=16)(
  wire [5:0] slot,retire_slot;
  wire [4095:0] opa[0:15],opb[0:15],result[0:15];
  wire [15:0] mismatch;
- m16_stream #(.RB(RB),.WB(WB),.LAT(LAT)) ctrl(.*);
+ npu_stream #(.RB(RB),.WB(WB),.LAT(LAT)) ctrl(.*);
  for(genvar z=0;z<16;z=z+1) begin: cores
    if(z<ACTIVE) begin: active
      wire valid;
      wire [5:0] sid;
-     m16_k16_pipe #(.LAT(LAT)) pipe(.clear(reset || !busy),.a(opa[z]),.b(opb[z]),.result(result[z]),.*);
+     npu_k16_pipe #(.LAT(LAT)) pipe(.clear(reset || !busy),.a(opa[z]),.b(opb[z]),.result(result[z]),.*);
      assign mismatch[z]=busy && ((retire!=valid) || (valid && sid!=retire_slot));
    end else begin: inactive
      assign mismatch[z]=0;

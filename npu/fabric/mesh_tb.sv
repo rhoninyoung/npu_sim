@@ -7,7 +7,7 @@ module mesh_tb #(parameter integer N=100, W=1052);
     reg [W-1:0] data_i [0:35], previous [0:35], words [0:N-1];
     wire [W-1:0] data_o [0:35];
     wire idle;
-    m16_df #(.W(W)) dut(clk,rst_n,inject,ready,data_i,eject,accept,data_o,idle);
+    npu_df #(.W(W)) dut(clk,rst_n,inject,ready,data_i,eject,accept,data_o,idle);
     integer left[0:35],idx[0:35],ends[0:35];
     integer issued,commits,t,cycles,q,stalls,seed,f,ret,base,tag,port,expected_hops;
     reg [N-1:0] sent,done;

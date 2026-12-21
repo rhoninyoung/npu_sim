@@ -6,7 +6,7 @@ module system_tb #(
     parameter integer BLOCKS=1,
     parameter integer K_PAR=1
 );
-    import mesh16_fp::*;
+    import npu_fp::*;
     localparam integer STEPS=16/K_PAR;
     reg clk,rst_n,enable,imem_valid,sink_ready;
     reg [16:0] words;
@@ -19,7 +19,7 @@ module system_tb #(
     wire [19:0] seq;
     wire [63:0] decoded;
     wire halted,issue_valid,wait_stall,operand_stall;
-    m16_core_ctrl ctrl(
+    npu_core_ctrl ctrl(
         .clk,.rst_n,.enable,.cancel(1'b0),.words,.shared_blocks(17'(BLOCKS)),
         .imem_valid,.imem_word,.dma_done,.v_pending,.acc_pending,.sink_ready,
         .pc,.seq,.halted,.busy,.complete,.decoded,.issue_valid,.wait_stall,.operand_stall,.cause
@@ -30,7 +30,7 @@ module system_tb #(
     wire in_ready,out_valid,out_bf16;
     wire [8191:0] out_acc;
     wire [4095:0] out_store;
-    mesh16_fp_tile #(.K_PAR(K_PAR)) tile(
+    npu_fp_tile #(.K_PAR(K_PAR)) tile(
         .clk,.rst_n,.in_bf16,.in_zero,.in_valid,.in_ready,.in_a,.in_b,.in_acc,
         .out_valid,.out_ready,.out_bf16,.out_acc,.out_store
     );
@@ -41,7 +41,7 @@ module system_tb #(
     wire vec_accept,vec_response,vec_illegal;
     wire [8191:0] vec_data;
     wire [3:0] vec_dst;
-    mesh16_vector vec(
+    npu_vector vec(
         .clk,.rst_n,.in_bf16,.in_valid(vec_request),.in_ready(vec_accept),
         .in_word(vec_word),.in_a(vec_a),.in_b(vec_b),.out_valid(vec_response),
         .out_ready(vec_ready),.out_illegal(vec_illegal),.out_dst(vec_dst),.out_data(vec_data)

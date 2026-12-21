@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
     try {
         if (argc!=5 || (std::string(argv[1])!="fp16" && std::string(argv[1])!="bf16"))
             throw std::runtime_error("usage: npu-sim fp16|bf16 program_dir input.bin new_output_dir");
-        mesh16::ROMs programs;
+        npu::ROMs programs;
         for (unsigned i=0;i<16;++i) {
             auto binary=read(fs::path(argv[2])/("c"+std::to_string(i+100).substr(1)+".bin"),8,65536*8);
             for (size_t j=0;j<binary.size();j+=8) {
@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
         std::ofstream trace(out/"trace.csv"), effects(out/"effects.csv");
         trace.exceptions(std::ios::failbit|std::ios::badbit);
         effects.exceptions(std::ios::failbit|std::ios::badbit);
-        mesh16::run(ram.data(),ram.size(),programs,std::string(argv[1])=="fp16",&trace,&effects);
+        npu::run(ram.data(),ram.size(),programs,std::string(argv[1])=="fp16",&trace,&effects);
         trace.close(); effects.close();
         std::ofstream image(out/"shared.tmp",std::ios::binary);
         image.exceptions(std::ios::failbit|std::ios::badbit);

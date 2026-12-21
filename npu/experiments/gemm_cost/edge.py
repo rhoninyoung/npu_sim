@@ -1,5 +1,5 @@
 """Reserve individual directed 128B links; verify every bank read in RTL.
-This is a static circuit/calendar model, not timing from m16_xy's packet FIFOs.
+This is a static circuit/calendar model, not timing from npu_xy's packet FIFOs.
 """
 import csv,json,subprocess
 from collections import deque,Counter

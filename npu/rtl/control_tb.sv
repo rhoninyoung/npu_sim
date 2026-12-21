@@ -15,7 +15,7 @@ module control_tb;
     wire [15:0][15:0] pc;
     wire [15:0][19:0] seq;
     wire [15:0][63:0] decoded;
-    m16_cluster #(.LAST_SEQ(7)) dut(.*);
+    npu_cluster #(.LAST_SEQ(7)) dut(.*);
     localparam [63:0] LOAD0=64'h01000000_00000000, LOAD1=64'h01010000_00010000,
         WAIT0=64'h03000000_00000000, WAIT1=64'h03010000_00000000,
         LDS=64'h10000000_00000000, MMZ=64'h20000000_00000000,

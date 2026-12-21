@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Isolated WAIT.M transition. No change to the deployed V0.2 decoder.
 // The parent owns the registers. Only a release bit publishes a DMA result.
-module m16_wait_mask (
+module npu_wait_mask (
     input wire cmd_valid, cancel, sink_ready,
     input wire [63:0] word,
     input wire [3:0] busy, complete, dma_done,

@@ -11,7 +11,7 @@ module tb_gemm #(parameter integer ACTIVE=16);
  bit seen[0:262143];
  integer beats,base,cycles=0,work=0,reads=0,writes=0,stalls=0,period;
  string iname,oname;
- m16_gemm #(.ACTIVE(ACTIVE)) dut(.*);
+ npu_gemm #(.ACTIVE(ACTIVE)) dut(.*);
  for(genvar i=0;i<8;i=i+1) assign din[i]=mem[ra[i]];
  always #5 clk=~clk;
  initial begin

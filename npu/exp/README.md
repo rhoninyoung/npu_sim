@@ -1,6 +1,6 @@
 # VEXP 单通道候选
 
-[mesh16_exp.sv](mesh16_exp.sv) 提供组合函数 `mesh16_exp::exp32(x)`，输入和输出均为 FP32 原始位模式。编译顺序为 [mesh16_fp.sv](../float/mesh16_fp.sv)、[mesh16_vec_fp.sv](../vector/mesh16_vec_fp.sv)、[mesh16_exp.sv](mesh16_exp.sv)。默认 [向量执行单元](../vector/README.md) 仍拒绝 VEXP。候选独立检查通过后可由上层显式接入。
+[npu_exp.sv](npu_exp.sv) 提供组合函数 `npu_exp::exp32(x)`，输入和输出均为 FP32 原始位模式。编译顺序为 [npu_fp.sv](../float/npu_fp.sv)、[npu_vec_fp.sv](../vector/npu_vec_fp.sv)、[npu_exp.sv](npu_exp.sv)。默认 [向量执行单元](../vector/README.md) 仍拒绝 VEXP。候选独立检查通过后可由上层显式接入。
 
 ## 算法与硬件代价
 
@@ -44,7 +44,7 @@ source npu/env.sh
 python3 -B npu/exp/fixed_check.py "$(mktemp -d)/npu-vexp-fixed"
 ```
 
-[fixed.hpp](fixed.hpp) 提供 `mesh16_exp_fixed::evaluate(float)`。它用 32 位分段乘法拼合中间积，按绝对值截断后恢复符号，负数的小数部分按向下取整分解。内部每次乘法执行 Q2.56 中点向上取整，最终对 FP32 网格直接按最近偶数舍入，含渐进下溢。只在入参和返回值处复制浮点位模式，计算不依赖宿主数学库。
+[fixed.hpp](fixed.hpp) 提供 `npu_exp_fixed::evaluate(float)`。它用 32 位分段乘法拼合中间积，按绝对值截断后恢复符号，负数的小数部分按向下取整分解。内部每次乘法执行 Q2.56 中点向上取整，最终对 FP32 网格直接按最近偶数舍入，含渐进下溢。只在入参和返回值处复制浮点位模式，计算不依赖宿主数学库。
 
 [fixed_check.py](fixed_check.py) 从源码独立编译 C++17 驱动及 Icarus。默认 184,426 个样本用相同来源分别构造两端的输入，逐一比对 FP32 结果及两种窄化。可重放 `fixed_input.txt`、`input.txt` 并查阅 `fixed.txt`、`rtl.txt`。本机实跑三类差异均为零。额外翻转一个不会改变窄格式写回的 FP32 低位，检查器必须能捕获。两条可能在后续减法中暴露差异的输入被固化为回归条件。
 

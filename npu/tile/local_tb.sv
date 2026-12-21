@@ -9,7 +9,7 @@ module local_tb;
     wire [2:0] ready;
     wire [2:0][255:0] rdata;
     wire conflict, fault;
-    m16_local #(.BLOCKS(BLOCKS)) dut(.*);
+    npu_local #(.BLOCKS(BLOCKS)) dut(.*);
 
     reg [255:0] image [0:BEATS-1];
     integer turn [0:15], waited [0:2];

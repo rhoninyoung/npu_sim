@@ -1,6 +1,6 @@
 # NPU v0.2 指令到 Shared 的数据闭环
 
-[system_tb.sv](system_tb.sv) 把 [顺序发射控制](../rtl/m16_core_ctrl.sv)、[FP16/BF16 矩阵单元](../float/mesh16_fp_tile.sv) 和 [FP32 向量单元](../vector/mesh16_vector.sv) 接到同一条指令流。每核读自己的 64 位 ROM，复用同一组硬件实例，按核号 0 至 15 顺序执行。每次换核重新复位控制与算术单元，保留 Shared。启动前必须通过跨核共享地址审计。任意两个核使用同一块时只允许共同读取，这使串行重放具备功能可比性。并行发射和全局取消另由 [16 核控制回归](../rtl/README.md)验证。
+[system_tb.sv](system_tb.sv) 把 [顺序发射控制](../rtl/npu_core_ctrl.sv)、[FP16/BF16 矩阵单元](../float/npu_fp_tile.sv) 和 [FP32 向量单元](../vector/npu_vector.sv) 接到同一条指令流。每核读自己的 64 位 ROM，复用同一组硬件实例，按核号 0 至 15 顺序执行。每次换核重新复位控制与算术单元，保留 Shared。启动前必须通过跨核共享地址审计。任意两个核使用同一块时只允许共同读取，这使串行重放具备功能可比性。并行发射和全局取消另由 [16 核控制回归](../rtl/README.md)验证。
 
 ## 使用
 
@@ -40,7 +40,7 @@ python3 npu/integration/tests.py "$out/k16" --k-par 16
 
 ## 可选 VEXP 候选
 
-[exp_check.py](exp_check.py) 是独立实验入口，仅用于含 VEXP 的程序。它在结果目录生成 `experimental_tb.sv`，插入[指令分流与 16 行计算](mesh16_exp_dispatch.sv)和输入输出记录。生成时逐项检查原始测试平台的替换位置，原始模块源码保持不变。该路径依赖 [VEXP 候选](../exp/mesh16_exp.sv)。只有实验编译会定义 `MESH16_EXPERIMENTAL_EXP`，常规 27 条路径不读取候选文件。
+[exp_check.py](exp_check.py) 是独立实验入口，仅用于含 VEXP 的程序。它在结果目录生成 `experimental_tb.sv`，插入[指令分流与 16 行计算](npu_exp_dispatch.sv)和输入输出记录。生成时逐项检查原始测试平台的替换位置，原始模块源码保持不变。该路径依赖 [VEXP 候选](../exp/npu_exp.sv)。只有实验编译会定义 `NPU_EXPERIMENTAL_EXP`，常规 27 条路径不读取候选文件。
 
 ```sh
 out=$(mktemp -d)
@@ -78,6 +78,6 @@ python3 npu/integration/exp_check.py "$f/program" "$f/input.bin" "$f/cmodel/shar
 
 反例把输入复制到 256 个元素。宿主路径的两个子运行均须得到 FAIL，外层检查到正确差异才返回 REPRODUCED。此样本依赖宿主数学库，若其他平台的指数实现给出另一结果，需重新确认反例。
 
-[fixed_check.py](fixed_check.py) 复用原指令流和输入，单独用 `-DMESH16_FIXED_EXP=1` 编译 C-Model 及算术诊断器，检查 [exp.q56.v1](../exp/fixed.hpp)。要求内层 FP32 VEXP、整块写回、架构事件与控制轨迹全部相符。独立期望直接编码可精确表示的 −2⁻²⁴。该结果限于本反例。独立实验入口传 `--fixed-exp` 可检查其他程序，此时 `exp_diagnostics` 对照定点实现，采用更严格的中间值相等要求。参数后的第三个文件须为预期的完整 Shared 镜像。
+[fixed_check.py](fixed_check.py) 复用原指令流和输入，单独用 `-DNPU_FIXED_EXP=1` 编译 C-Model 及算术诊断器，检查 [exp.q56.v1](../exp/fixed.hpp)。要求内层 FP32 VEXP、整块写回、架构事件与控制轨迹全部相符。独立期望直接编码可精确表示的 −2⁻²⁴。该结果限于本反例。独立实验入口传 `--fixed-exp` 可检查其他程序，此时 `exp_diagnostics` 对照定点实现，采用更严格的中间值相等要求。参数后的第三个文件须为预期的完整 Shared 镜像。
 
 [exp_audit.py](exp_audit.py) 可接收一个或多个**宿主参考路径**的实验目录，把实际 VEXP 输入以 Decimal 80 位和 120 位分别求指数，在相邻 binary32 码字之间按最近偶数舍入，要求两个精度一致。对本次 FP16 SwiGLU trial-04、Softmax trial-03、GELU trial-02 的 71,168 个可见元素，RTL 相对 Decimal 有 0 项差异，相对本机宿主有 310 项差异，最大 1 ULP。三组最终 Shared 镜像均一致。以上样本包含重复值，无法推出对全部 binary32 输入的正确舍入保证。

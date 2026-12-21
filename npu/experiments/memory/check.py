@@ -14,7 +14,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 BASELINE = ROOT/"runs/qualification/array16/square128"
-SOURCES = [ROOT/"npu/tile/m16_local.sv", HERE/"m16_local_pipe.sv", HERE/"memory_tb.sv"]
+SOURCES = [ROOT/"npu/tile/npu_local.sv", HERE/"npu_local_pipe.sv", HERE/"memory_tb.sv"]
 SEED = 210371
 BEATS = 32*16
 PORTS = range(3)
@@ -304,7 +304,7 @@ def run(out):
                                     "--top-module","memory_tb",*SOURCES])
         for size in (1,17,64,16384):
             execute(f"lint_{size}",["verilator","--lint-only","-Wall","--top-module",
-                                     "m16_local_pipe",f"-GBLOCKS={size}",SOURCES[1]])
+                                     "npu_local_pipe",f"-GBLOCKS={size}",SOURCES[1]])
         for label,command in (("iverilog",["vvp","test.vvp"]),("verilator",["obj_dir/Vmemory_tb"])):
             log=execute(label,command)
             check(f"MEMORY_PASS vectors={n}" in log,"vector replay incomplete")
@@ -325,7 +325,7 @@ def run(out):
             w.writerows(rows)
         sources=[*SOURCES,Path(__file__).resolve(),BASELINE/"program/c00.bin",BASELINE/"input.bin",
                  BASELINE/"shared.bin",BASELINE/"expected.bin"]
-        summary=dict(status="PASS",baseline="BASELINE m16_local, held requests",
+        summary=dict(status="PASS",baseline="BASELINE npu_local, held requests",
                      candidate="synchronous split read, two credits per client",
                      rtl_integration="LOCAL_ONLY_NO_NI_NO_MATRIX",hardware_correlation="NOT_RUN",
                      contract="valid/ready to issue; separate ordered read responses",

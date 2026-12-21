@@ -46,6 +46,6 @@ def run(name):
 if __name__=='__main__':
     for n in (1,16):
         subprocess.run(['iverilog','-g2012','-s','tb_gemm',f'-Ptb_gemm.ACTIVE={n}','-o',ROOT/f'build/tb{n}',
-                'npu/float/mesh16_fp.sv',SRC/'m16_stream.sv',SRC/'m16_k16_pipe.sv',SRC/'tb_gemm.sv'],check=True)
+                'npu/float/npu_fp.sv',SRC/'npu_stream.sv',SRC/'npu_k16_pipe.sv',SRC/'tb_gemm.sv'],check=True)
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(run,sys.argv[1:] or list(JOBS)))

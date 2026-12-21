@@ -3,7 +3,7 @@
 // A non-DMA sink snapshots all its sources on valid && ready. It presents its
 // pending destination masks from the following cycle until data is consumable.
 // Local writes are blocking: sink_ready must prevent early local consumers.
-module m16_core_ctrl #(
+module npu_core_ctrl #(
     parameter [19:0] LAST_SEQ = 20'hfffff
 ) (
     input wire clk, rst_n, enable, cancel,
@@ -28,7 +28,7 @@ module m16_core_ctrl #(
     wire bad_format, local_read, local_write;
     wire [15:0] vr, vw;
     wire [7:0] ar, aw;
-    m16_decode decode(.word(imem_word), .op, .d, .a, .b, .l, .s,
+    npu_decode decode(.word(imem_word), .op, .d, .a, .b, .l, .s,
         .illegal(bad_format), .vr, .vw, .ar, .aw, .local_read, .local_write);
     assign decoded = {op,d,a,b,l,s};
     reg [15:0] v_valid;

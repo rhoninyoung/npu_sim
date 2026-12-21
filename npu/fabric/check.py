@@ -12,7 +12,7 @@ from npu.isa import require,sha,write_json
 
 
 def check(trial,out):
-    src=[HERE/"m16_xy.sv",HERE/"m16_df.sv"]
+    src=[HERE/"npu_xy.sv",HERE/"npu_df.sv"]
     out.mkdir(parents=True)
     with (trial/"sim/adapter.csv").open() as f:
         transfers=list(csv.DictReader(f))
@@ -49,7 +49,7 @@ def check(trial,out):
         ranges.append(f"{begin} {len(words)}\n")
     (out/"words.hex").write_text("".join(words))
     (out/"ranges.txt").write_text("".join(ranges))
-    subprocess.run(["verilator","--lint-only","-Wall","--top-module","m16_df",*src],cwd=out,check=True)
+    subprocess.run(["verilator","--lint-only","-Wall","--top-module","npu_df",*src],cwd=out,check=True)
     subprocess.run(["iverilog","-g2012","-s","mesh_tb","-P",f"mesh_tb.N={len(words)}","-o","dut.vvp",
                     *src,HERE/"mesh_tb.sv"],cwd=out,check=True)
     runs=[]

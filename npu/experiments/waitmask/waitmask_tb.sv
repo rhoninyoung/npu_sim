@@ -5,7 +5,7 @@ module waitmask_tb;
     reg [3:0] busy,complete,dma_done;
     wire trap,issue_valid,fire;
     wire [3:0] publish,next_busy,next_complete;
-    m16_wait_mask dut(.*);
+    npu_wait_mask dut(.*);
     reg [14:0] expected;
     integer fd,rc,rows;
     initial begin

@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
 // IEEE binary32 vector arithmetic, nearest ties-to-even, no FTZ/DAZ.
 // These operators do not quantize to the 16-bit launch dtype.
-package mesh16_vec_fp;
-    import mesh16_fp::*;
+package npu_vec_fp;
+    import npu_fp::*;
 
     function automatic logic nan32(input logic [30:0] x);
         nan32 = &x[30:23] && |x[22:0];

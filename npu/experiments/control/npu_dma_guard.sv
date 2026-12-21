@@ -3,7 +3,7 @@
 // Each independently completing (core, token) returns its original stamp.
 // Original busy, complete and seq are registered; guard has no path from
 // combinational issue_valid to the completion inputs of the issuing core.
-module m16_dma_guard (
+module npu_dma_guard (
     input wire clk,rst_n,launch,
     input wire [15:0] issue_valid,sink_ready,
     input wire [15:0][63:0] decoded,

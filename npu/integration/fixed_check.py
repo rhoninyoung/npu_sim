@@ -43,7 +43,7 @@ def main():
                             shared_sha256=report["shared_sha256"],different_fp32=0,
                             different_stored=0,trace_sha256=isa.sha(dest/"trace.csv"))
     summary=dict(status="PASS",experimental=True,scope="cancellation witness only",
-                 exp_profile="exp.q56.v1",compile_flags=["-DMESH16_FIXED_EXP=1"],
+                 exp_profile="exp.q56.v1",compile_flags=["-DNPU_FIXED_EXP=1"],
                  source=exp_challenge.SOURCE,input_fp32="be9fe000",result_fp32="3f3b56de",
                  residual=-2.0**-24,stores=reports)
     isa.write_json(out/"summary.json",summary)

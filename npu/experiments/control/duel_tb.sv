@@ -18,11 +18,11 @@ module duel_tb #(parameter bit BLUE=0);
     wire [15:0][15:0] pc;
     wire [15:0][19:0] seq;
     wire [15:0][63:0] decoded;
-    m16_cluster dut(.*);
+    npu_cluster dut(.*);
     // Red mode observes stamps as a passive monitor only. Its DUT receives
     // the unchanged 4-bit raw interface. Blue mode inserts just the guard.
     wire launch=launch_valid && launch_ready;
-    m16_dma_guard guard(.*);
+    npu_dma_guard guard(.*);
     localparam [63:0] DIN=64'h01000000_00000000, WAIT0=64'h03000000_00000000,
         HALT=64'hff000000_00000000, FILL=64'h3b000000_00000000;
     integer c,tick_no,which,seed,issued,early,wrong,filtered,valid_returns,stalls;

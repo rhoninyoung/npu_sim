@@ -38,9 +38,9 @@ module mapped(
      if(done) published<=1;
    end
  end
- m16_df #(.W(30)) requests(.clk(clk),.rst_n(!reset),.inject(qi),.ready(qr),.data_i(qin),
+ npu_df #(.W(30)) requests(.clk(clk),.rst_n(!reset),.inject(qi),.ready(qr),.data_i(qin),
              .eject(qe),.accept(qa),.data_o(qout),.idle(qidle));
- m16_df #(.W(1057)) data(.clk(clk),.rst_n(!reset),.inject(di),.ready(dr),.data_i(dinet),
+ npu_df #(.W(1057)) data(.clk(clk),.rst_n(!reset),.inject(di),.ready(dr),.data_i(dinet),
              .eject(de),.accept(da),.data_o(dout),.idle(didle));
  for(genvar u=0;u<36;u=u+1) begin:node
    if((u/6)>=1 && (u/6)<=4 && (u%6)>=1 && (u%6)<=4) begin:endpoint

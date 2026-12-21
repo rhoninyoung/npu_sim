@@ -8,7 +8,7 @@ module contract_tb;
     wire [2:0] ready;
     wire [2:0][255:0] rdata;
     wire conflict,fault;
-    m16_read_bridge #(.BLOCKS(3)) dut(.*);
+    npu_read_bridge #(.BLOCKS(3)) dut(.*);
     integer issued,returned,faults;
     task automatic tick;
         begin

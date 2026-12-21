@@ -1,7 +1,7 @@
 // Diagnostics for the optional VEXP experiment only. Compare the actual RTL
 // source values to the same arithmetic profile as the selected CModel.
 #include "../cmodel/numeric.hpp"
-#if MESH16_FIXED_EXP
+#if NPU_FIXED_EXP
 #include "../exp/fixed.hpp"
 #endif
 #include <algorithm>
@@ -50,13 +50,13 @@ int main(int argc, char** argv) {
                 check(line->find_first_not_of("0123456789abcdefABCDEF")==std::string::npos);
             for (unsigned i=0;i<256;i++) {
                 const auto a=lane(src,i), b=lane(dst,i);
-#if MESH16_FIXED_EXP
-                const float ref=mesh16_exp_fixed::evaluate(as_float(a));
+#if NPU_FIXED_EXP
+                const float ref=npu_exp_fixed::evaluate(as_float(a));
 #else
                 const float ref=std::exp(as_float(a));
 #endif
                 const float result=as_float(b);
-                if (mesh16::narrow(ref,half)!=mesh16::narrow(result,half)) ++narrowed;
+                if (npu::narrow(ref,half)!=npu::narrow(result,half)) ++narrowed;
                 if (std::isnan(ref) && std::isnan(result)) continue;
                 if (as_bits(ref)==b) continue;
                 ++changed;

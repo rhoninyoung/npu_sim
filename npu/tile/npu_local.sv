@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Three blocking clients. Addresses name 32-byte beats inside 512-byte blocks.
 // A read owns the request through its response handshake one cycle after grant.
-module m16_local #(parameter integer BLOCKS=64) (
+module npu_local #(parameter integer BLOCKS=64) (
     input  wire clk, rst_n,
     input  wire [2:0] valid, store,
     input  wire [2:0][17:0] addr,

@@ -90,7 +90,7 @@ def main(root):
     require(len(rows)==14,"missing RTL cases")
     for row in rows:
         row["critical"]=account(root/row["case"],row["cycles"])
-    report=dict(status="PASS",scope="blocking m16_array only; valid GEMM programs; no VCS or device timing",
+    report=dict(status="PASS",scope="blocking npu_array only; valid GEMM programs; no VCS or device timing",
                 compared_issues=sum(r["issued"] for r in rows),cycle_mismatches=0,rows=rows,
                 model_sha256=sha(Path(__file__).with_name("cycles.py")))
     write_json(out/"summary.json",report)

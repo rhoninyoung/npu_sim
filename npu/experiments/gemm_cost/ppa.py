@@ -8,8 +8,8 @@ from .run import OUT,REPORT
 root=Path('.local/tools/ppa-local')
 yosys=root/'venv/bin/yowasp-yosys'
 ref=root/'ref/ref.lib'
-rtl=Path('npu/float/mesh16_fp.sv').read_text()
-body=rtl.split('package mesh16_fp;')[1].split('endpackage')[0].split('function automatic logic [31:0] fma16')[0]
+rtl=Path('npu/float/npu_fp.sv').read_text()
+body=rtl.split('package npu_fp;')[1].split('endpackage')[0].split('function automatic logic [31:0] fma16')[0]
 body+='function automatic logic [31:0] fma16'+rtl.split('function automatic logic [31:0] fma16')[1].split('endfunction')[0]+'endfunction'
 def run(name,verilog):
     work=OUT/'synth'

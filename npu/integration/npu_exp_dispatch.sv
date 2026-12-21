@@ -1,9 +1,9 @@
 `timescale 1ns/1ps
-// Experimental, isolated companion to mesh16_vector. In-order single slot.
+// Experimental, isolated companion to npu_vector. In-order single slot.
 // Direct the 15 default ops to the unchanged vector unit. Only VEXP executes
 // in the candidate, one column per clock for each of the 16 rows.
-`ifdef MESH16_EXPERIMENTAL_EXP
-module mesh16_exp_dispatch (
+`ifdef NPU_EXPERIMENTAL_EXP
+module npu_exp_dispatch (
     input wire clk,rst_n,in_valid,in_bf16,
     output wire in_ready,
     input wire [63:0] in_word,
@@ -22,7 +22,7 @@ module mesh16_exp_dispatch (
     wire [3:0] normal_dst;
     wire [8191:0] normal_data,result;
     wire vacant=!busy && !pending;
-    mesh16_vector base (
+    npu_vector base (
         .clk,.rst_n,.in_bf16,.in_word,.in_a,.in_b,
         .in_valid(in_valid && !is_exp && vacant),.in_ready(normal_ready),
         .out_ready(out_ready && vacant),.out_valid(normal_valid),
@@ -59,7 +59,7 @@ module mesh16_exp_dispatch (
     for (genvar r=0;r<16;r=r+1) begin : exponent
         reg [511:0] row;
         wire [31:0] x=busy ? src[r*512+column*32+:32] : 32'd0;
-        wire [31:0] y=mesh16_exp::exp32(x);
+        wire [31:0] y=npu_exp::exp32(x);
         always @(posedge clk) if (rst_n && busy) row[column*32+:32]<=y;
         assign result[r*512+:512]=row;
     end

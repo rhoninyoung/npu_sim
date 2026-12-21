@@ -19,7 +19,7 @@ isa,require,invoke,tool=check.isa,check.isa.require,check.invoke,check.tool
 
 
 def exp_sources():
-    files=[NPU/"exp"/"mesh16_exp.sv",HERE/"mesh16_exp_dispatch.sv"]
+    files=[NPU/"exp"/"npu_exp.sv",HERE/"npu_exp_dispatch.sv"]
     for path in files:
         require(path.is_file(),f"missing experimental source {path}")
     return files
@@ -30,7 +30,7 @@ def instrument(out):
     # Emit the exact experimental DUT to the run directory for review and rebuild.
     text=(HERE/"system_tb.sv").read_text()
     edits=[
-        ("mesh16_vector vec(", "mesh16_exp_dispatch vec("),
+        ("npu_vector vec(", "npu_exp_dispatch vec("),
         ("48,49,50,51,52,54,55,", "48,49,50,51,52,53,54,55,"),
         ("integer trace,effects,mma,ram_out,vector_log;",
          "integer trace,effects,mma,ram_out,vector_log,exp_fd;"),
@@ -112,8 +112,8 @@ def run(program_dir,image,expected,dtype,dest,parallel,*,fixed_exp=False):
             out.write(raw.read(512)[::-1].hex()+"\n")
     flags=[]
     if fixed_exp:
-        flags=["-DMESH16_FIXED_EXP=1"]
-        model=dest/"mesh16"
+        flags=["-DNPU_FIXED_EXP=1"]
+        model=dest/"npu"
         invoke([tool("c++"),"-std=c++17","-O2","-fno-fast-math","-ffp-contract=off",*flags,
                 NPU/"cmodel/model.cpp",NPU/"cmodel/main.cpp","-o",model],dest,"model-build.log")
     else:
@@ -123,7 +123,7 @@ def run(program_dir,image,expected,dtype,dest,parallel,*,fixed_exp=False):
     check.verify_equal(reference,expected.read_bytes(),"CModel / supplied golden")
     bench=instrument(dest)
     sources=[*check.SOURCES[:-1],*extras,bench]
-    invoke([tool("iverilog"),"-g2012","-DMESH16_EXPERIMENTAL_EXP","-s","system_tb",f"-Psystem_tb.BLOCKS={blocks}",
+    invoke([tool("iverilog"),"-g2012","-DNPU_EXPERIMENTAL_EXP","-s","system_tb",f"-Psystem_tb.BLOCKS={blocks}",
             f"-Psystem_tb.K_PAR={parallel}","-o","sim.vvp",*sources],dest,"rtl-build.log")
     limit=64*(1+max(c["dynamic"] for c in launch["cores"]))
     log=invoke([tool("vvp"),"sim.vvp",f"+BF={int(dtype=='bf16')}",f"+LIMIT={limit}"],dest,"system.log")

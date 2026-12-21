@@ -1,16 +1,16 @@
 #pragma once
-// C++17 model of the explicitly selected mesh16_exp::exp32 RTL candidate.
+// C++17 model of the explicitly selected npu_exp::exp32 RTL candidate.
 // Integer arithmetic only, including the final binary32 rounding boundary.
 #include <cstdint>
 #include <cstring>
 #include <limits>
 
-namespace mesh16_exp_fixed {
+namespace npu_exp_fixed {
 namespace detail {
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 
-// Unsigned Q2.56 constants from coefficients.py, matching mesh16_exp.sv.
+// Unsigned Q2.56 constants from coefficients.py, matching npu_exp.sv.
 inline constexpr u64 log2_e = 103957133576908769ULL;
 inline constexpr u64 one = u64{1} << 56;
 inline constexpr u64 mask58 = (u64{1} << 58) - 1;
@@ -96,4 +96,4 @@ inline float evaluate(float x) noexcept {
     std::memcpy(&x, &bits, 4);
     return x;
 }
-} // namespace mesh16_exp_fixed
+} // namespace npu_exp_fixed

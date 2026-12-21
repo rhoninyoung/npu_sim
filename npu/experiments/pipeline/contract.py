@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 HERE=Path(__file__).resolve().parent
-SOURCES=[HERE.parent/"memory/m16_local_pipe.sv",HERE/"m16_read_bridge.sv",HERE/"contract_tb.sv"]
+SOURCES=[HERE.parent/"memory/npu_local_pipe.sv",HERE/"npu_read_bridge.sv",HERE/"contract_tb.sv"]
 
 
 def run(out):

@@ -5,11 +5,11 @@ module fault_tb;
     reg [29:0] ack,read_p;
     wire [3:0] done;
     wire local_we,ni_error,slice_error,we,ack_tx,resp,ni_idle,slice_idle;
-    m16_ni #(.NODE(7)) ni(
+    npu_ni #(.NODE(7)) ni(
         .clk,.rst_n,.submit,.store(1'b0),.token(2'b0),.local_addr(14'b0),.shared_addr(16'b0),
         .dma_done(done),.rd_ready(1'b1),.tx_ready(1'b1),.rx_valid,.rx_packet(ret),
         .ack_valid,.ack_packet(ack),.local_in(1024'b0),.local_we,.protocol_fault(ni_error),.idle(ni_idle));
-    m16_slice #(.NODE(6)) slice(
+    npu_slice #(.NODE(6)) slice(
         .clk,.rst_n,.rd_valid(req),.rd_packet(read_p),.tx_valid(resp),.tx_ready(1'b1),
         .rx_valid(push),.rx_packet(write_p),.ack_valid(ack_tx),.ack_ready(1'b1),
         .read_data(1024'b0),.we,.protocol_fault(slice_error),.idle(slice_idle));

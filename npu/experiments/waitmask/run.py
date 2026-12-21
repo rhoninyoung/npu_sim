@@ -72,7 +72,7 @@ def rtl(dest,temp):
         for bit in (*range(48),*range(52,64)):
             submit(candidate.encode(15)^(1<<bit),15,15,0,1,0,1)
         submit(candidate.encode(1),1,3,0,1,0,1)
-    src=HERE/"m16_wait_mask.sv"
+    src=HERE/"npu_wait_mask.sv"
     invoke(dest,"verilator.log",["verilator","--lint-only","-Wall",src])
     invoke(dest,"iverilog.log",["iverilog","-g2012","-s","waitmask_tb","-o",temp/"tb",src,HERE/"waitmask_tb.sv"])
     log=invoke(temp,"test.log",["vvp","tb"])

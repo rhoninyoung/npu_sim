@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // One blocking NPU compute core. External NI consumes accepted DMA commands.
 // The memory port addresses one 32 B row of a 16 x 16 16-bit tile per handshake.
-module m16_compute (
+module npu_compute (
     input wire clk,rst_n,enable,
     input wire [16:0] words,shared_blocks,
     input wire [63:0] imem_word,
@@ -17,7 +17,7 @@ module m16_compute (
     input wire [255:0] mem_rdata,
     input wire bf16
 );
-    import mesh16_fp::*;
+    import npu_fp::*;
     localparam [2:0] IDLE=0, LOAD=1, STORE=2, MATRIX=3, WRITEBACK=4;
     reg [2:0] state;
     reg failed,mode,clear_acc;
@@ -41,7 +41,7 @@ module m16_compute (
 
     // No new instruction is sampled until the preceding local access or
     // matrix writeback finishes. DMA completions remain live during stalls.
-    m16_core_ctrl ctrl(
+    npu_core_ctrl ctrl(
         .clk,.rst_n,.enable,.cancel(fault),.words,.shared_blocks,
         .imem_valid(fetch),.imem_word,.dma_done,.v_pending(16'd0),.acc_pending(8'd0),
         .sink_ready(fetch),.pc,.seq,.halted,.busy(unused_busy),.complete(unused_complete),
@@ -68,7 +68,7 @@ module m16_compute (
     wire [4095:0] unused_store;
     wire matrix_valid=run && !failed && state==MATRIX;
     wire result_ready=run && !failed && state==WRITEBACK;
-    mesh16_fp_tile #(.K_PAR(1)) matrix(
+    npu_fp_tile #(.K_PAR(1)) matrix(
         .clk,.rst_n(run && !failed),
         .in_valid(matrix_valid),.in_ready(matrix_ready),
         .in_bf16(mode),.in_zero(clear_acc),

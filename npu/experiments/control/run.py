@@ -10,10 +10,10 @@ import tempfile
 HERE=Path(__file__).resolve().parent
 NPU=HERE.parents[1]
 sys.path.insert(0,str(NPU.parent))
-from npu.isa import assemble,emit_programs,expand,require,sha,write_json
+from npu.isa import ABI,assemble,emit_programs,expand,require,sha,write_json
 from npu.machine import verify
 
-SOURCES=sorted((NPU/"rtl").glob("m16_*.sv"))+[HERE/"m16_dma_guard.sv",HERE/"duel_tb.sv"]
+SOURCES=sorted((NPU/"rtl").glob("npu_*.sv"))+[HERE/"npu_dma_guard.sv",HERE/"duel_tb.sv"]
 ROM="""VFIL 0,0
 LOOP 2,4
 TDMA_LD {t},0,0
@@ -103,7 +103,7 @@ def run(out):
     programs=[assemble(ROM.format(t=c%4)) for c in range(16)]
     require(verify(programs,1)["dynamic"]==176,"invalid fixture")
     emit_programs(programs,out/"program")
-    invoke(out,"lint.log",["verilator","--lint-only","-Wall","--top-module","m16_dma_guard",SOURCES[-2]])
+    invoke(out,"lint.log",["verilator","--lint-only","-Wall","--top-module","npu_dma_guard",SOURCES[-2]])
     traces={}
     for sim in ("iverilog","verilator"):
         for blue in (False,True):
@@ -125,7 +125,7 @@ def run(out):
     for name,(digest,rows,_,_) in traces.items():
         stats[name]=dict(events_sha256=digest,injected=len(rows),early_wait=sum(r[-2] for r in rows),
                          wrong_lane=sum(r[-1] for r in rows))
-    report=dict(status="PASS",abi="mesh16.v0.2",candidate="launch32 + dynamic_seq20",
+    report=dict(status="PASS",abi=ABI,candidate="launch32 + dynamic_seq20",
                 meaning="Fault injection reproduced, clean traces equal, guarded reconfirmation passed",
                 scope="Control RTL plus behavioral observation of one local lane. No NI payload or Mesh timing.",
                 assumption="Exactly-once delivery deliberately violated only by the two replay scenarios.",

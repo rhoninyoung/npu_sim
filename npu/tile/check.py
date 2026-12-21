@@ -18,8 +18,8 @@ from npu.kernels import standalone,generate,Plan
 from npu.runtime import Device
 from npu.machine import verify
 
-RTL=[NPU/"float/mesh16_fp.sv",NPU/"float/mesh16_fp_tile.sv",NPU/"rtl/m16_decode.sv",
-     NPU/"rtl/m16_core_ctrl.sv",*sorted((NPU/"fabric").glob("m16_*.sv")),*sorted(HERE.glob("m16_*.sv"))]
+RTL=[NPU/"float/npu_fp.sv",NPU/"float/npu_fp_tile.sv",NPU/"rtl/npu_decode.sv",
+     NPU/"rtl/npu_core_ctrl.sv",*sorted((NPU/"fabric").glob("npu_*.sv")),*sorted(HERE.glob("npu_*.sv"))]
 
 
 def invoke(command,out,log,timeout=600):
@@ -32,7 +32,7 @@ def invoke(command,out,log,timeout=600):
 
 def compile_top(out,count,lint=True):
     if lint:
-        invoke(["verilator","--lint-only","-Wall","--top-module","m16_array",f"-GCORES={count}",*RTL],out,"lint.log")
+        invoke(["verilator","--lint-only","-Wall","--top-module","npu_array",f"-GCORES={count}",*RTL],out,"lint.log")
     binary=out/"array.vvp"
     invoke(["iverilog","-g2012","-s","array_tb","-P",f"array_tb.CORES={count}",
             "-o",binary,*RTL,HERE/"array_tb.sv"],out,"build.log")

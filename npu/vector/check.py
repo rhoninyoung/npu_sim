@@ -19,7 +19,7 @@ from npu.float.check import PKG, compile_sim, fp32, pack, run, simulate, tool
 from npu.isa import ABI, OPS, encode
 from npu.runtime import Device
 
-RTL = [PKG, SRC/"mesh16_vec_fp.sv", SRC/"mesh16_vector.sv"]
+RTL = [PKG, SRC/"npu_vec_fp.sv", SRC/"npu_vector.sv"]
 CMODEL = ROOT/"npu/cmodel/model.cpp"
 BINARY = ("VADD", "VSUB", "VMUL", "VMAX", "VMIN")
 UNARY = ("VRCP", "VRSQRT", "VTRANS", "VROUND", "VROW", "VCOL")
@@ -235,7 +235,7 @@ def main():
     summary=out/"summary.json"
     summary.write_text('{"status":"RUNNING"}\n')
     run(out,[tool("verilator","verilator/5.054"),"--lint-only","-Wall",
-             "--top-module","mesh16_vector",*RTL],"lint.log")
+             "--top-module","npu_vector",*RTL],"lint.log")
     compile_sim(out,"vector_tb",[*RTL,SRC/"vector_tb.sv"])
     counts=collections.Counter()
     requests=checked=stalled=0

@@ -6,11 +6,11 @@
 #define WB 1
 #endif
 #ifdef FULL_RTL
-#include "Vm16_gemm.h"
-using DUT = Vm16_gemm;
+#include "Vnpu_gemm.h"
+using DUT = Vnpu_gemm;
 #else
-#include "Vm16_stream.h"
-using DUT = Vm16_stream;
+#include "Vnpu_stream.h"
+using DUT = Vnpu_stream;
 #endif
 #include <array>
 #include <algorithm>

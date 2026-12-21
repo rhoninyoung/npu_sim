@@ -2,7 +2,7 @@
 // Conversion between 16-bit storage types and IEEE binary32.
 #include <cstdint>
 #include <cstring>
-namespace mesh16 {
+namespace npu {
 inline uint32_t fp16_to_bits(uint16_t h) {
     uint32_t sign = uint32_t(h & 0x8000) << 16;
     unsigned exp = (h >> 10) & 31, fraction = h & 1023;

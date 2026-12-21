@@ -15,7 +15,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 from npu import isa, machine
 
-SOURCES = [HERE / f"m16_{name}.sv" for name in ("decode", "core_ctrl", "cluster")]
+SOURCES = [HERE / f"npu_{name}.sv" for name in ("decode", "core_ctrl", "cluster")]
 
 
 def tool(name):

@@ -7,7 +7,7 @@ module lean_pipe(
  input wire [4095:0] a,b, output wire [4095:0] result,
  output wire valid, fault
 );
- import mesh16_fp::*;
+ import npu_fp::*;
  function automatic [8191:0] outer(input logic mode,input logic [4095:0] x,y,
                                     input logic [8191:0] ps,input integer s);
    for(integer i=0;i<16;i=i+1)

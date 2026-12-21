@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module m16_df #(parameter int W=1052) (
+module npu_df #(parameter int W=1052) (
     input wire clk, rst_n,
     input wire [35:0] inject, output wire [35:0] ready,
     input wire [W-1:0] data_i [0:35],
@@ -36,6 +36,6 @@ module m16_df #(parameter int W=1052) (
                 assign downstream[t][d]=ir[T][D];
             end
         end
-        m16_xy #(.NODE(t),.W(W)) u_router(clk,rst_n,iv[t],ir[t],a,ov[t],downstream[t],b,empty[t]);
+        npu_xy #(.NODE(t),.W(W)) u_router(clk,rst_n,iv[t],ir[t],a,ov[t],downstream[t],b,empty[t]);
     end
 endmodule

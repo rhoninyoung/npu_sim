@@ -2,7 +2,7 @@
 // One full 16x16 output tile, 16 increasing K updates. Inputs are VLM FP32
 // columns and rows; quantization takes place at operand use. K_PAR divides
 // 16. The default accepts a single outer product per non-stalled cycle.
-module mesh16_fp_tile #(
+module npu_fp_tile #(
     parameter integer K_PAR = 1
 ) (
     input  wire clk, rst_n,
@@ -15,7 +15,7 @@ module mesh16_fp_tile #(
     output wire [8191:0] out_acc,
     output wire [4095:0] out_store
 );
-    import mesh16_fp::*;
+    import npu_fp::*;
     localparam logic [3:0] LAST = 4'(16/K_PAR - 1);
     logic [3:0] beat;
     logic bf16, pending;

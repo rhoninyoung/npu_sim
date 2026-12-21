@@ -22,7 +22,7 @@ def source():
 
 
 def verify():
-    if source() not in Path(__file__).with_name("mesh16_exp.sv").read_text():
+    if source() not in Path(__file__).with_name("npu_exp.sv").read_text():
         raise ValueError("VEXP constants drift")
 
 

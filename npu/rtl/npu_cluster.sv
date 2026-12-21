@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // One launch at a time. Reset, cancellation and final drain are architectural
 // boundaries; quiescent must imply no completion can arrive from the old launch.
-module m16_cluster #(
+module npu_cluster #(
     parameter [19:0] LAST_SEQ=20'hfffff
 ) (
     input wire clk, rst_n, launch_valid, external_quiescent, completion_ready,
@@ -36,7 +36,7 @@ module m16_cluster #(
     assign completion_valid = rst_n && state == REPORT;
     for (genvar i=0; i<16; i=i+1) begin : core
         assign faults[i] = |cause[i];
-        m16_core_ctrl #(.LAST_SEQ(LAST_SEQ)) ctrl (
+        npu_core_ctrl #(.LAST_SEQ(LAST_SEQ)) ctrl (
             .clk, .rst_n, .enable(running && active[i]), .cancel(aborting),
             .words(size[i]), .shared_blocks(shared_limit),
             .imem_valid(imem_valid[i]), .imem_word(imem_word[i]),

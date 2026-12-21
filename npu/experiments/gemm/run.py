@@ -7,8 +7,8 @@ from npu.kernels import standalone
 from .lower import PEAK, candidates
 ROOT=Path('runs/gemm-stream')
 REPORT=Path('reports/gemm-stream')
-MODEL=ROOT/'build/Vm16_stream'
-RTL=ROOT/'build/rtl11/Vm16_gemm'
+MODEL=ROOT/'build/Vnpu_stream'
+RTL=ROOT/'build/rtl11/Vnpu_gemm'
 
 def replay(d,p,dst,full=False,pause=0,cap=0,trace='-'):
     r=json.loads(subprocess.check_output([RTL if full else MODEL,p['command'],d/'input.bin',dst,

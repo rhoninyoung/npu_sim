@@ -11,7 +11,7 @@ source npu/env.sh
 python3 npu/experiments/control/run.py "$(mktemp -d)/control"
 ```
 
-[测试平台](duel_tb.sv) 在两种模式下实例化同一份 [m16_cluster](../../rtl/m16_cluster.sv)。对照组直接把 4 根完成线送入原 RTL，实验组只在完成入口接入 [m16_dma_guard](m16_dma_guard.sv)。两者均使用 16 核、同一条 7 字循环程序、相同反压及相同外部完成事件。程序通过 V0.2 的软件审计，每核每次启动共 11 条动态指令。核 c 使用 token c mod 4，四种槽号都有覆盖。
+[测试平台](duel_tb.sv) 在两种模式下实例化同一份 [npu_cluster](../../rtl/npu_cluster.sv)。对照组直接把 4 根完成线送入原 RTL，实验组只在完成入口接入 [npu_dma_guard](npu_dma_guard.sv)。两者均使用 16 核、同一条 7 字循环程序、相同反压及相同外部完成事件。程序通过 V0.2 的软件审计，每核每次启动共 11 条动态指令。核 c 使用 token c mod 4，四种槽号都有覆盖。
 
 ```text
 VFIL 0, 0

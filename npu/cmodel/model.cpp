@@ -1,7 +1,7 @@
-#include "mesh16.h"
+#include "npu.h"
 #include "model.hpp"
 #include "numeric.hpp"
-#if MESH16_FIXED_EXP
+#if NPU_FIXED_EXP
 #include "../exp/fixed.hpp"
 #endif
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
-namespace mesh16 {
+namespace npu {
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
 constexpr unsigned tile_bytes=512, tile=16, max_local=16384, max_shared=65536;
 using Block = std::array<uint8_t, tile_bytes>;
@@ -229,8 +229,8 @@ class Core {
                     case 51: dest[p]=extremum(x,y,true); break;
                     case 52: dest[p]=extremum(x,y,false); break;
                     case 53:
-#if MESH16_FIXED_EXP
-                        dest[p]=mesh16_exp_fixed::evaluate(x);
+#if NPU_FIXED_EXP
+                        dest[p]=npu_exp_fixed::evaluate(x);
 #else
                         dest[p]=std::exp(x);
 #endif
@@ -305,22 +305,22 @@ void run(uint8_t *ram, size_t bytes, const ROMs& programs, bool fp16,
     }
     std::memcpy(ram,image.data(),bytes);
 }
-} // namespace mesh16
+} // namespace npu
 
-extern "C" const char *mesh16_abi(void) {return "mesh16.v0.2";}
-extern "C" const char *mesh16_exp_profile(void) {
-#if MESH16_FIXED_EXP
+extern "C" const char *npu_abi(void) {return "npu.v0.2";}
+extern "C" const char *npu_exp_profile(void) {
+#if NPU_FIXED_EXP
     return "exp.q56.v1";
 #else
     return "exp.host_float";
 #endif
 }
 
-extern "C" int mesh16_run(uint8_t *ram, size_t bytes, const uint64_t *words, size_t word_count,
+extern "C" int npu_run(uint8_t *ram, size_t bytes, const uint64_t *words, size_t word_count,
                           const uint32_t counts[16], int dtype, char *error, size_t capacity) {
     try {
         if (!words || !counts || (dtype!=0 && dtype!=1)) throw std::runtime_error("invalid arguments");
-        mesh16::ROMs programs;
+        npu::ROMs programs;
         size_t pos=0;
         for (unsigned core=0; core<16; ++core) {
             size_t n=counts[core];
@@ -329,7 +329,7 @@ extern "C" int mesh16_run(uint8_t *ram, size_t bytes, const uint64_t *words, siz
             pos+=n;
         }
         if (pos!=word_count) throw std::runtime_error("unclaimed words");
-        mesh16::run(ram,bytes,programs,dtype==0);
+        npu::run(ram,bytes,programs,dtype==0);
         if (error && capacity) error[0]=0;
         return 0;
     } catch (const std::exception& e) {

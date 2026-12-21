@@ -1,6 +1,6 @@
 # NPU 硅前 ISA V0.2
 
-通用指令集包含 28 条 64 位指令。软件和硬件共享 [字段定义](spec/isa.json)、[汇编器](isa.py)、[C++ 模型](cmodel/model.cpp) 和 [RTL 译码器](rtl/m16_decode.sv)。二进制包用 `mesh16.v0.2` 标识编码格式和操作语义，实验集群命令采用独立的译码器。
+通用指令集包含 28 条 64 位指令。软件和硬件共享 [字段定义](spec/isa.json)、[汇编器](isa.py)、[C++ 模型](cmodel/model.cpp) 和 [RTL 译码器](rtl/npu_decode.sv)。二进制包用 `npu.v0.2` 标识编码格式和操作语义，实验集群命令采用独立的译码器。
 
 ## 启动与状态
 
@@ -44,18 +44,18 @@
 ## 数值契约与误差
 
 - FP16/BF16 存储采用最接近且中点取偶。NaN 存储统一为 0x7e00 或 0x7fc0。保留次正规数，极值运算传播 NaN。混合 ±0 取大值优先 +0，取小值优先 −0。ReLU 为软件序列，保留输入 −0，严格负数输出 +0。
-- 默认 VEXP 为 `exp.host_float`，执行本机 C++ float 重载。候选硬件配置为 `exp.q56.v1`，以 [整数参考](exp/fixed.hpp) 和 [SV](exp/mesh16_exp.sv) 的范围缩减、16 项表及多项式取整为准。二者共用编码，通过 C ABI 的 `mesh16_exp_profile()` 区分。应用归档必须同时记录 ABI 与数学配置。候选验收使用逐项输出、负控和连续相消测试，见 [VEXP](exp/README.md)。
+- 默认 VEXP 为 `exp.host_float`，执行本机 C++ float 重载。候选硬件配置为 `exp.q56.v1`，以 [整数参考](exp/fixed.hpp) 和 [SV](exp/npu_exp.sv) 的范围缩减、16 项表及多项式取整为准。二者共用编码，通过 C ABI 的 `npu_exp_profile()` 区分。应用归档必须同时记录 ABI 与数学配置。候选验收使用逐项输出、负控和连续相消测试，见 [VEXP](exp/README.md)。
 - 主机框架可能采用向量化归约、不同的负零约定或数学库。重排了 k、提前窄化、把负零依赖忽略、用平均误差掩盖单点符号变化，都不能视作逐位等价。当前 C-Model 与框架按算例容差比较，调度之间另行要求完整存储逐位相同。
 - 静态 DSA 指令不会自动发起 DDR 分页、异常重试、跨核 barrier、地址算术或量化标定。这些都不在本版编码范围。
 
 ## C-Model 接口
 
-[mesh16.h](cmodel/mesh16.h) 暴露 C ABI，核心为 C++17。调用者提供可写 RAM、字节数、按核串接的宿主序 uint64_t 数组、总字数、16 个 uint32_t 长度、dtype 编号及可选诊断缓冲区。FP16 为 0，BF16 为 1。返回 0 成功，非零失败。ROM 文件按小端解析。调用方负责真实分配长度、指针有效性及缓冲区不重叠。CLI 的 trace.csv 记录 core、seq、pc、word，effects.csv 记录数据去向和可见性事件，shared.bin 仅在启动成功后发布。程序出错可能留下部分诊断日志。
+[npu.h](cmodel/npu.h) 提供 C ABI。用 `npu_abi()` 查询接口版本，用 `npu_exp_profile()` 查询指数运算配置，再调用 `npu_run()` 启动计算。加载器要求程序包声明的 ABI 和 ISA 摘要与当前实现一致。调用者提供可写 RAM、字节数、按核串接的宿主序 uint64_t 数组、总字数、16 个 uint32_t 长度、dtype 编号及可选诊断缓冲区。FP16 为 0，BF16 为 1。返回 0 成功，非零失败。ROM 文件按小端解析。调用方负责真实分配长度、指针有效性及缓冲区不重叠。CLI 的 trace.csv 记录 core、seq、pc、word，effects.csv 记录数据去向和可见性事件，shared.bin 仅在启动成功后发布。程序出错可能留下部分诊断日志。
 
 ```sh
 work=$(mktemp -d)
-python3 -m npu.isa asm npu/examples/k16.s "$work/m16-example.bin"
-python3 -m npu.isa dis "$work/m16-example.bin" "$work/m16-example.s"
+python3 -m npu.isa asm npu/examples/k16.s "$work/npu-example.bin"
+python3 -m npu.isa dis "$work/npu-example.bin" "$work/npu-example.s"
 ```
 
 [示例](examples/k16.s) 演示两个 K16 步对相同输入累加。执行 `make k16` 可用[示例驱动](examples/k16.py)直接检查结果。CLI 启动仍需 16 个程序。完整启动的生成接口是 `npu.isa.emit_programs`，Python C ABI 驱动是 [Device.launch](runtime.py)。

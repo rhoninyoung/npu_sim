@@ -63,7 +63,7 @@ def main():
                       fast_frequency_floor_pct=round(100*cases['24fast']['cycles']/cases['24']['cycles'],4),
                       wider_frequency_floor_pct=round(100*cases['24']['cycles']/cases['11']['cycles'],4)))
     require(len(checks)==24 and len({v['case'] for v in checks})==24,'coverage')
-    for f in [*Path('npu/experiments/gemm').glob('*.*'),Path('npu/float/mesh16_fp.sv'),ROOT/'reject.json',
+    for f in [*Path('npu/experiments/gemm').glob('*.*'),Path('npu/float/npu_fp.sv'),ROOT/'reject.json',
               ROOT/'aot.json',REPORT/'profile.json',REPORT/'profile.csv',REPORT/'ports.csv']:
         manifest[str(f)]=sha(f)
     gates=[]

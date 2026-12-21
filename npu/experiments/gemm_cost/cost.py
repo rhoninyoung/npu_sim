@@ -122,8 +122,8 @@ def main():
         passed95=sum(100*x['ideal']>=95*x['local'] for x in cases),edge90=sum(x['edge_90'] for x in cases))
     write_json(REPORT/'audit.json',summary)
     for f in [*REPORT.glob('*.csv'),*REPORT.glob('*.json'),
-              *Path('npu/experiments/gemm_cost').glob('*.*'),Path('npu/float/mesh16_fp.sv'),
-              Path('npu/fabric/m16_xy.sv'),Path('npu/fabric/m16_df.sv')]:
+              *Path('npu/experiments/gemm_cost').glob('*.*'),Path('npu/float/npu_fp.sv'),
+              Path('npu/fabric/npu_xy.sv'),Path('npu/fabric/npu_df.sv')]:
         if f.name=='hashes.json' or not f.is_file(): continue
         hashes[str(f)]=sha(f)
     write_json(REPORT/'hashes.json',hashes)

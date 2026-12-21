@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module scalar_tb;
-    import mesh16_fp::*;
+    import npu_fp::*;
     logic bf;
     logic [15:0] a,b,narrow_expected,store_expected;
     logic [31:0] c,probe,wide_expected,acc_expected,acc_actual;

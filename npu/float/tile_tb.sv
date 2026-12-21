@@ -11,7 +11,7 @@ module tile_tb #(parameter integer K_PAR=1, parameter integer FEEDBACK=0);
     // 128³ continuous stream: the previous output feeds the next K16 tile.
     // No software-supplied accumulator value enters the DUT in that mode.
     wire [8191:0] in_acc = FEEDBACK ? out_acc : seed;
-    mesh16_fp_tile #(.K_PAR(K_PAR)) dut(.*);
+    npu_fp_tile #(.K_PAR(K_PAR)) dut(.*);
     integer fd, trace_fd, i, j, n, outputs;
     initial begin
         fd = $fopen("tile.txt","r");

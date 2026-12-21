@@ -8,7 +8,7 @@
 </style>
 <main>
 <header><div class="row"><small>NPU　/　PRE-SILICON</small><span class="badge">联合仿真 · 未经芯片实测</span></div><h1>16 核 NPU 联合评审</h1>
-<p>M16N16K16　·　6×6 自研 Mesh　·　FP16 / BF16　·　01–03 为探索模型，04 单列并发 RTL 仿真</p></header>
+<p>16×16×16　·　6×6 自研 Mesh　·　FP16 / BF16　·　01–03 为探索模型，04 单列并发 RTL 仿真</p></header>
 <article><section><h2>01　调度收益</h2><p class="muted">选择一个内核，查看入选程序的分核和停顿。倍数以同版本串行调度为基准。</p>
 <div class="scroll"><table><thead><tr><th>内核</th><th>精度</th><th>串行</th><th>入选</th><th>倍数</th></tr></thead><tbody id="kernels"></tbody></table></div><p id="note"></p></section>
 <section><h2 id="headline"></h2><p class="muted" id="shape"></p><div id="cores" class="map"></div><div class="muted">按物理核位置排列。颜色越深，结束越晚。描边标记首个最晚结束的核。</div><div id="stalls"></div><p id="explain"></p></section></article>
@@ -21,7 +21,7 @@
 <p id="decision"></p></section>
 <section style="margin-top:16px"><div class="row"><h2>04　同一 128³ 数据，两种执行约束</h2>
 <select id="basis" aria-label="选择排序依据"><option value="rtl">按阻塞 RTL 排序</option><option value="model">按联合模型排序</option></select></div>
-<p class="muted">每列在自己的时间单位内比较。探索模型允许执行重叠，阻塞式 RTL 在访存和计算期间暂停取指。两者均运行 M16N16K16。</p>
+<p class="muted">每列在自己的时间单位内比较。探索模型允许执行重叠，阻塞式 RTL 在访存和计算期间暂停取指。两者均运行 16×16×16。</p>
 <div class="scroll"><table><thead><tr><th>程序</th><th>DMA 字节</th><th>联合模型抽象周期</th><th>16 核 RTL 边沿</th><th>关键核</th><th>读等待</th><th>写等待</th><th>其他间隔</th></tr></thead><tbody id="physical"></tbody></table></div>
 <p id="tie"></p><p class="muted">等待与间隔均取 RTL 关键核，其他间隔含无法拆分的访存和 WAIT。各列不跨模型相加。</p>
 <div class="row"><h2>关键核的执行时间分配</h2><select id="plan" aria-label="选择 128³ 程序"></select></div>

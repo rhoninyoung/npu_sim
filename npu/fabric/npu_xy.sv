@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Single beat ready/valid unicast plane. Ports local, west, east, north, south.
 // Two entries break combinational credit paths. A stalled grant stays selected.
-module m16_xy #(parameter int NODE=0, W=1052) (
+module npu_xy #(parameter int NODE=0, W=1052) (
     input wire clk, rst_n,
     input wire [4:0] iv, output wire [4:0] ir,
     input wire [W-1:0] data_i [0:4],

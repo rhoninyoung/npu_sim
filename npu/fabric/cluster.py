@@ -52,9 +52,9 @@ def test(out):
     order=sorted(range(512),key=physical)
     (out/"shared.hex").write_text("".join(original[k:k+128][::-1].hex()+"\n"
             for i in order for k in range(i*512,i*512+512,128)))
-    sources=sorted((HERE.parent/"rtl").glob("m16_*.sv"))+sorted(HERE.glob("m16_*.sv"))+[HERE/"cluster_tb.sv"]
+    sources=sorted((HERE.parent/"rtl").glob("npu_*.sv"))+sorted(HERE.glob("npu_*.sv"))+[HERE/"cluster_tb.sv"]
     for name in ("ni","slice"):
-        subprocess.run(["verilator","-Wall","--lint-only",HERE/f"m16_{name}.sv"],check=True,cwd=out)
+        subprocess.run(["verilator","-Wall","--lint-only",HERE/f"npu_{name}.sv"],check=True,cwd=out)
     subprocess.run(["iverilog","-g2012","-s","cluster_tb","-o","system.vvp",*sources],cwd=out,check=True)
     proc=subprocess.run(["vvp","system.vvp"],text=True,capture_output=True,cwd=out,timeout=60)
     (out/"system.log").write_text(proc.stdout+proc.stderr)
@@ -71,7 +71,7 @@ def test(out):
     require(parse_hex(out/"private.hex")==private,"Core SPM mismatch")
     negative=HERE/"fault_tb.sv"
     subprocess.run(["iverilog","-g2012","-s","fault_tb","-o","fault.vvp",
-                    HERE/"m16_ni.sv",HERE/"m16_slice.sv",negative],cwd=out,check=True)
+                    HERE/"npu_ni.sv",HERE/"npu_slice.sv",negative],cwd=out,check=True)
     faults=subprocess.run(["vvp","fault.vvp"],text=True,capture_output=True,cwd=out,timeout=30)
     (out/"fault.log").write_text(faults.stdout+faults.stderr)
     require(faults.returncode==0 and "FAULT_PASS cases=5" in faults.stdout,faults.stdout+faults.stderr)

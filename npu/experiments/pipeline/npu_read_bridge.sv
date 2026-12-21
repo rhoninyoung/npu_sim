@@ -2,7 +2,7 @@
 // Preserve the baseline client's held-request interface. Internally pipeline exactly
 // one aligned LDS block (client 0) or one 128 B pack group (client 2).
 // No read may be issued past that group, even when the consumer is waiting.
-module m16_read_bridge #(
+module npu_read_bridge #(
     parameter integer BLOCKS=64,
     parameter bit PIPE_LSU=1,
     parameter bit PIPE_DMA=1
@@ -18,7 +18,7 @@ module m16_read_bridge #(
     wire [2:0] req, take, result, consume, bad;
     wire [2:0][17:0] request_addr, result_addr;
     wire overflow;
-    m16_local_pipe #(.BLOCKS(BLOCKS)) banks(
+    npu_local_pipe #(.BLOCKS(BLOCKS)) banks(
         .clk,.rst_n,.valid(req),.store,.addr(request_addr),.wdata,.ready(take),
         .rsp_valid(result),.rsp_ready(consume),.rsp_addr(result_addr),.rdata,
         .conflict,.fault(overflow));

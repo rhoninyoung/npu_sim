@@ -1,13 +1,13 @@
 `timescale 1ns/1ps
 module vector_tb;
-    import mesh16_fp::*;
+    import npu_fp::*;
     logic clk,rst_n,in_valid,in_bf16,out_ready;
     logic [63:0] in_word;
     logic [8191:0] in_a,in_b;
     wire in_ready,out_valid,out_illegal;
     wire [3:0] out_dst;
     wire [8191:0] out_data;
-    mesh16_vector dut(.*);
+    npu_vector dut(.*);
     logic [8191:0] expected;
     logic [4095:0] stored;
     logic [3:0] dst;

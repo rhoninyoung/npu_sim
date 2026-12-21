@@ -12,9 +12,9 @@ sys.path.insert(0,str(NPU.parent))
 from npu import isa, machine
 from npu.rtl.check import invoke, stage, tool
 
-SOURCES = [NPU / "float" / "mesh16_fp.sv", NPU / "float" / "mesh16_fp_tile.sv",
-           NPU / "vector" / "mesh16_vec_fp.sv", NPU / "vector" / "mesh16_vector.sv",
-           NPU / "rtl" / "m16_decode.sv", NPU / "rtl" / "m16_core_ctrl.sv", HERE / "system_tb.sv"]
+SOURCES = [NPU / "float" / "npu_fp.sv", NPU / "float" / "npu_fp_tile.sv",
+           NPU / "vector" / "npu_vec_fp.sv", NPU / "vector" / "npu_vector.sv",
+           NPU / "rtl" / "npu_decode.sv", NPU / "rtl" / "npu_core_ctrl.sv", HERE / "system_tb.sv"]
 SUPPORTED = {
     "TDMA_LD","TDMA_ST","WAIT","LDS","STS","VST","MMA.Z","MMA","ACC2V","V2ACC",
     "VRCP","VRSQRT","VADD","VSUB","VMUL","VMAX","VMIN","VRSUM","VRMAX",
@@ -25,7 +25,7 @@ SUPPORTED = {
 def model_build(out):
     # Build from the current checkout so the host reference cannot silently drift.
     model = NPU / "cmodel"
-    binary = out / "mesh16"
+    binary = out / "npu"
     invoke([tool("c++"),"-std=c++17","-O2","-fno-fast-math","-ffp-contract=off",
             model/"model.cpp",model/"main.cpp","-o",binary],out,"model-build.log")
     return binary

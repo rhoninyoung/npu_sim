@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // One concrete compute+transport path. Only validated GEMM opcodes are enabled.
-module m16_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
+module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
     input wire clk,rst_n,enable,bf16,
     input wire [16:0] words,shared_blocks,
     input wire [63:0] imem_word,
@@ -22,11 +22,11 @@ module m16_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
     wire compute_fault,storage_fault,network_fault,network_idle;
     assign fault=compute_fault || storage_fault || network_fault;
     assign spm_fire=valid & ready;
-    m16_compute compute(.clk,.rst_n,.enable,.bf16,.words,.shared_blocks,.imem_word,.pc,
+    npu_compute compute(.clk,.rst_n,.enable,.bf16,.words,.shared_blocks,.imem_word,.pc,
         .halted,.fault(compute_fault),.issue,.decoded,.seq,.dma_done(done),
         .mem_valid(valid[0]),.mem_store(store[0]),.mem_addr(addr[0]),.mem_wdata(wdata[0]),
         .mem_ready(ready[0]),.mem_rdata(rdata[0]));
-    m16_local #(.BLOCKS(BLOCKS)) local_spm(.clk,.rst_n,.valid,.store,.addr,.wdata,.ready,.rdata,
+    npu_local #(.BLOCKS(BLOCKS)) local_spm(.clk,.rst_n,.valid,.store,.addr,.wdata,.ready,.rdata,
         .conflict,.fault(storage_fault));
 
     // Data from a read burst is written in four 32-byte subbeats. The last
@@ -55,7 +55,7 @@ module m16_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
     assign tx_valid=send && packed_valid;
     assign idle=network_idle && !inflight && !packed_valid && !(|valid);
     wire submit=issue && (decoded[63:56]==1 || decoded[63:56]==2);
-    m16_ni #(.NODE(NODE)) ni(.clk,.rst_n,.submit,.store(decoded[63:56]==2),.token(decoded[49:48]),
+    npu_ni #(.NODE(NODE)) ni(.clk,.rst_n,.submit,.store(decoded[63:56]==2),.token(decoded[49:48]),
         .local_addr(decoded[29:16]),.shared_addr(decoded[15:0]),.dma_done(net_done),
         .rd_valid,.rd_ready,.rd_packet,.tx_valid(send),.tx_ready(tx_ready && packed_valid),.tx_packet,
         .rx_valid(rx_valid && rx_ready),.rx_packet,.ack_valid,.ack_packet,.local_rd,.local_wr,

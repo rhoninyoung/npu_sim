@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module sfu_tb;
-    import mesh16_vec_fp::*;
+    import npu_vec_fp::*;
     logic [31:0] x,inv,root,rsqrt,r,t,v;
     integer fd,n,i;
     initial begin

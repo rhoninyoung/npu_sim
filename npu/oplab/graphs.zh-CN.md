@@ -27,7 +27,7 @@ PyTorch 对照从实际量化输入构造，直接调用 FP32 矩阵乘法、`F.
 
 ```sh
 source npu/env.sh
-cmake -S npu -B build-q56 -DCMAKE_BUILD_TYPE=Release -DMESH16_FIXED_EXP=ON -DPython3_EXECUTABLE="$NPU_PYTHON"
+cmake -S npu -B build-q56 -DCMAKE_BUILD_TYPE=Release -DNPU_FIXED_EXP=ON -DPython3_EXECUTABLE="$NPU_PYTHON"
 cmake --build build-q56
 suffix=so
 if [ "$(uname)" = Darwin ]; then suffix=dylib; fi

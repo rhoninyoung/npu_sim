@@ -89,6 +89,16 @@ class Compiler(unittest.TestCase):
         with self.assertRaises(ValueError):
             capture(torch.export.export(Bad(lambda x:x.relu()),(x,),dynamic_shapes=({0:torch.export.Dim("m",min=2,max=32)},)))
 
+    def test_package_abi(self):
+        manifest = self.go(*example("residual", "fp16"))
+        self.assertEqual(manifest["abi"], "npu.v0.2")
+        package = self.path / "aot"
+        manifest["abi"] = "foreign.v0.2"
+        write_json(package / "manifest.json", manifest)
+        (package / "manifest.sha256").write_text(sha(package / "manifest.json"))
+        with self.assertRaisesRegex(ValueError, "ABI or version mismatch"):
+            load_package(package)
+
     def test_drift(self):
         self.go(*example("decode","fp16"))
         p=self.path/"aot"

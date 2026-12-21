@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // GEMM subsystem. External host keeps enable, dtype and immutable ROMs stable
 // from reset release until all active cores halt and transport is empty.
-module m16_array #(
+module npu_array #(
     parameter integer CORES=16,
     parameter integer LOCAL_BLOCKS=64
 ) (
@@ -36,9 +36,9 @@ module m16_array #(
     assign read_fire=read_out & read_accept;
     assign data_fire=df_out & df_accept;
     assign ack_fire=ack_out & ack_accept;
-    m16_df #(.W(30)) requests(clk,rst_n,read_in,read_ready,ri,read_out,read_accept,ro,idle_rd);
-    m16_df #(.W(1057)) payload(clk,rst_n,df_in,df_ready,di,df_out,df_accept,dout,idle_tx);
-    m16_df #(.W(30)) responses(clk,rst_n,ack_in,ack_ready,ai,ack_out,ack_accept,ao,idle_ack);
+    npu_df #(.W(30)) requests(clk,rst_n,read_in,read_ready,ri,read_out,read_accept,ro,idle_rd);
+    npu_df #(.W(1057)) payload(clk,rst_n,df_in,df_ready,di,df_out,df_accept,dout,idle_tx);
+    npu_df #(.W(30)) responses(clk,rst_n,ack_in,ack_ready,ai,ack_out,ack_accept,ao,idle_ack);
     for (genvar t=0;t<36;t=t+1) begin : tiles
         localparam integer X=t%6,Y=t/6,C=(Y-1)*4+X-1;
         if(Y>0 && Y<5 && X>0 && X<5 && C<CORES) begin : core
@@ -46,7 +46,7 @@ module m16_array #(
             assign ai[t]=0;
             assign read_accept[t]=0;
             assign ack_accept[t]=1;
-            m16_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS)) tile(
+            npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS)) tile(
                 .clk,.rst_n,.enable,.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
                 .pc(pc[C]),.seq(seq[C]),.issue(issue[C]),.halted(halted[C]),.decoded(decoded[C]),
                 .fault(faults[t]),.idle(idle_ep[t]),.conflict(conflict[C]),.spm_fire(spm_fire[C]),
@@ -59,7 +59,7 @@ module m16_array #(
             assign read_in[t]=0;
             assign ri[t]=0;
             assign ack_accept[t]=0;
-            m16_slice #(.NODE(t)) slice_ctrl(
+            npu_slice #(.NODE(t)) slice_ctrl(
                 .clk,.rst_n,.rd_valid(read_out[t]),.rd_ready(read_accept[t]),.rd_packet(ro[t]),
                 .tx_valid(df_in[t]),.tx_ready(df_ready[t]),.tx_packet(di[t]),
                 .rx_valid(df_out[t]),.rx_ready(df_accept[t]),.rx_packet(dout[t]),

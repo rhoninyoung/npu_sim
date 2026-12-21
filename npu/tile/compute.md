@@ -1,6 +1,6 @@
 # 单核阻塞式矩阵执行器
 
-[m16_compute.sv](m16_compute.sv) 实例化 [m16_core_ctrl](../rtl/m16_core_ctrl.sv) 和 [mesh16_fp_tile](../float/mesh16_fp_tile.sv)。单核支持 TDMA_LD、TDMA_ST、WAIT、LDS、MMA.Z、MMA、STS、LOOP、EXIT。遇到其他指令，即使基础译码器能识别，也会置 fault 并禁止提交。向量通路的独立验证见[集成测试](../integration/README.md)。
+[npu_compute.sv](npu_compute.sv) 实例化 [npu_core_ctrl](../rtl/npu_core_ctrl.sv) 和 [npu_fp_tile](../float/npu_fp_tile.sv)。单核支持 TDMA_LD、TDMA_ST、WAIT、LDS、MMA.Z、MMA、STS、LOOP、EXIT。遇到其他指令，即使基础译码器能识别，也会置 fault 并禁止提交。向量通路的独立验证见[集成测试](../integration/README.md)。
 
 ## 顶层接入
 
@@ -19,16 +19,16 @@
 | STS | 快照 ACC，逐行通过 narrow 以目标精度 RNE | 全部 16 行接受 |
 | 其余已支持命令 | 状态、循环和 DMA token 由核控制器维护 | 命令本身接受后 |
 
-16 个 VLM 槽共 16 KiB，8 个 ACC 槽共 8 KiB，均为 16×16 的 FP32 逻辑槽，另有快照与拼接寄存器。槽内容本身不清零，复位清除访问有效位，防止跨启动读取旧槽。加载及计算写回期间暂停新取指，因此 pending 输入可接零。K_PAR=1 按时序复用 256 个 FMA，16 个 K 更新组成完整 M16×N16×K16 运算。每条 MMA 为 4,096 次逻辑 FMA。该原型不承诺一拍完成整条指令。
+16 个 VLM 槽共 16 KiB，8 个 ACC 槽共 8 KiB，均为 16×16 的 FP32 逻辑槽，另有快照与拼接寄存器。槽内容本身不清零，复位清除访问有效位，防止跨启动读取旧槽。加载及计算写回期间暂停新取指，因此 pending 输入可接零。K_PAR=1 按时序复用 256 个 FMA，16 个 K 更新组成完整 16×16×16 运算。每条 MMA 为 4,096 次逻辑 FMA。该原型不承诺一拍完成整条指令。
 
 ## 检查范围
 
 在仓库根目录可独立检查模块。
 
 ```sh
-src="npu/float/mesh16_fp.sv npu/float/mesh16_fp_tile.sv npu/rtl/m16_decode.sv npu/rtl/m16_core_ctrl.sv npu/tile/m16_compute.sv"
-printf '%s\n' "$src" | xargs .local/tools/icarus-verilog/13.0/bin/iverilog -g2012 -s m16_compute -tnull
-printf '%s\n' "$src" | xargs .local/tools/verilator/5.054/bin/verilator --lint-only -Wall --top-module m16_compute
+src="npu/float/npu_fp.sv npu/float/npu_fp_tile.sv npu/rtl/npu_decode.sv npu/rtl/npu_core_ctrl.sv npu/tile/npu_compute.sv"
+printf '%s\n' "$src" | xargs .local/tools/icarus-verilog/13.0/bin/iverilog -g2012 -s npu_compute -tnull
+printf '%s\n' "$src" | xargs .local/tools/verilator/5.054/bin/verilator --lint-only -Wall --top-module npu_compute
 ```
 
 独立调试时用临时 Icarus 驱动测试两种精度。本地块 16383 和 16382 经 LDS 取到 v15、v14，ACC7 做一次 MMA.Z 和两次循环 MMA，写回块 16381。A[i,k]=(3i+k) mod 5 − 2，B[k,j]=(2k+j) mod 7 − 3，256 个结果逐一与三倍整数点积比较。每种精度均接受 14 条动态命令、48 个存储端口握手，经历 31 拍端口反压，并在 LDS 期间登记另一笔 DMA 完成。另检查 VFIL 拒绝、故障保持及重启。临时驱动只模拟 NI 完成事件。此处无综合、工艺延迟、吞吐或完整 Mesh 接入结论。

@@ -1,6 +1,6 @@
 # NPU 向量执行单元
 
-[mesh16_vector.sv](mesh16_vector.sv) 接收完整的 [v0.2 指令字](../spec/isa.json) 和由上层预读的两个 VLM 快照。每条指令处理 16×16 个 FP32 数。16 条通道各负责一行，列索引逐拍增加，行归约可沿该次序直接反馈至下一拍。此单元只实现向量类指令，VEXP 尚未实现。其他类别、非法字段或未支持的指令均返回错误。
+[npu_vector.sv](npu_vector.sv) 接收完整的 [v0.2 指令字](../spec/isa.json) 和由上层预读的两个 VLM 快照。每条指令处理 16×16 个 FP32 数。16 条通道各负责一行，列索引逐拍增加，行归约可沿该次序直接反馈至下一拍。此单元只实现向量类指令，VEXP 尚未实现。其他类别、非法字段或未支持的指令均返回错误。
 
 | 指令 | 执行拍数 | 行为 |
 |---|---:|---|
@@ -14,7 +14,7 @@
 
 ## 连接与限制
 
-按 [mesh16_fp.sv](../float/mesh16_fp.sv)、[mesh16_vec_fp.sv](mesh16_vec_fp.sv)、[mesh16_vector.sv](mesh16_vector.sv) 顺序编译。同步低有效复位会丢弃在途运算和未写回结果。
+按 [npu_fp.sv](../float/npu_fp.sv)、[npu_vec_fp.sv](npu_vec_fp.sv)、[npu_vector.sv](npu_vector.sv) 顺序编译。同步低有效复位会丢弃在途运算和未写回结果。
 
 - 在 `in_valid && in_ready` 上升沿一次性锁存 `in_word`、`in_bf16`、`in_a`、`in_b`。低位为第 0 字，字 16r+c 对应第 r 行第 c 列。1 表示 BF16，0 表示 FP16，该位只用于 VROUND。寄存器端口、有效性、别名相关和调度由上层负责。
 - 表内拍数从接受之后开始计算。整块操作无阻塞发射间隔为 17 拍，行归约为 1+cols 拍。结果可与下一条命令在同一上升沿分别出队和入队。反压保持输出稳定。仅在 `out_valid && out_ready && !out_illegal` 时可写回 `out_dst` 对应的 `out_data`。错误时结果置零并禁止上层写回。

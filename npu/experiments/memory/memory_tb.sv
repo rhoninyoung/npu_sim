@@ -15,10 +15,10 @@ module memory_tb;
     wire [2:0][17:0] baddr;
     wire [2:0][255:0] rdata, bdata;
     wire rconflict, rfault, bconflict, bfault;
-    m16_local #(.BLOCKS(BLOCKS)) red_dut(
+    npu_local #(.BLOCKS(BLOCKS)) red_dut(
         .clk,.rst_n(rst_n && !blue),.valid,.store,.addr,.wdata,
         .ready(rready),.rdata,.conflict(rconflict),.fault(rfault));
-    m16_local_pipe #(.BLOCKS(BLOCKS)) blue_dut(
+    npu_local_pipe #(.BLOCKS(BLOCKS)) blue_dut(
         .clk,.rst_n(rst_n && blue),.valid,.store,.addr,.wdata,.ready(bready),
         .rsp_valid(bvalid),.rsp_ready(ignore_stall ? 3'b111 : sink),
         .rsp_addr(baddr),.rdata(bdata),.conflict(bconflict),.fault(bfault));

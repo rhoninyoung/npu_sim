@@ -13,8 +13,8 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent.parent
-PKG = SRC / "mesh16_fp.sv"
-TILE = SRC / "mesh16_fp_tile.sv"
+PKG = SRC / "npu_fp.sv"
+TILE = SRC / "npu_fp_tile.sv"
 
 
 def tool(name, folder):
@@ -240,10 +240,10 @@ def main():
     summary = out / "summary.json"
     summary.write_text('{"status":"RUNNING"}\n')
     run(out, [tool("verilator", "verilator/5.054"), "--lint-only", "-Wall",
-              "--top-module", "mesh16_fp_tile", PKG, TILE], "lint.log")
+              "--top-module", "npu_fp_tile", PKG, TILE], "lint.log")
     oracle = build_oracle(out)
-    results = {"status": "PASS", "abi": "mesh16.v0.2",
-               "scope": "standalone FP16/BF16 M16N16K16 RTL, no PPA or integrated core claim",
+    results = {"status": "PASS", "abi": json.loads((ROOT / "npu/spec/isa.json").read_bytes())["abi"],
+               "scope": "standalone FP16/BF16 16x16x16 RTL, no PPA or integrated core claim",
                "oracle": "C++17 std::fma, _Float16, integer BF16 RNE",
                "lint": "Verilator -Wall K_PAR=1", "simulation": "Icarus",
                "scalar": scalar(out / "scalar", oracle, args.random_count)}

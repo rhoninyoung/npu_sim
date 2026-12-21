@@ -20,7 +20,7 @@ module cluster_tb;
     wire [35:0] idle_ep;
     wire idle_rd,idle_tx,idle_ack;
     wire idle=!(|busy) && (&idle_ep) && idle_rd && idle_tx && idle_ack;
-    m16_cluster controller(
+    npu_cluster controller(
         .clk,.rst_n,.launch_valid(start),.external_quiescent(idle),.completion_ready(1'b1),
         .launch_mask(16'hffff),.program_words(lengths),.shared_blocks(17'd512),
         .imem_valid(16'hffff),.sink_ready(16'hffff),.imem_word(insn),.dma_done(completed),
@@ -28,9 +28,9 @@ module cluster_tb;
         .completion_valid(report),.failed,.active(enabled),.fault_mask(fault),.issue_valid(issued),
         .halted,.wait_stall,.pc,.decoded,.busy
     );
-    m16_df #(.W(30)) requests(clk,rst_n,read_in,read_ready,ri,read_out,read_accept,ro,idle_rd);
-    m16_df #(.W(1057)) payload(clk,rst_n,df_in,df_ready,di,df_out,df_accept,dout,idle_tx);
-    m16_df #(.W(30)) responses(clk,rst_n,ack_in,ack_ready,ai,ack_out,ack_accept,ao,idle_ack);
+    npu_df #(.W(30)) requests(clk,rst_n,read_in,read_ready,ri,read_out,read_accept,ro,idle_rd);
+    npu_df #(.W(1057)) payload(clk,rst_n,df_in,df_ready,di,df_out,df_accept,dout,idle_tx);
+    npu_df #(.W(30)) responses(clk,rst_n,ack_in,ack_ready,ai,ack_out,ack_accept,ao,idle_ack);
     for (genvar t=0;t<36;t=t+1) begin : tiles
         localparam integer X=t%6,Y=t/6;
         if(Y>0 && Y<5 && X>0 && X<5) begin : core
@@ -48,7 +48,7 @@ module cluster_tb;
             // Deliberate core-side response backpressure, including the last beat.
             assign df_accept[t]=(time_count+3*C)%7<4;
             assign ack_accept[t]=(time_count+C)%4!=0;
-            m16_ni #(.NODE(t)) ni(
+            npu_ni #(.NODE(t)) ni(
                 .clk,.rst_n,.submit,.store(w[63:56]==2),.token(w[49:48]),
                 .local_addr(w[29:16]),.shared_addr(w[15:0]),.dma_done(completed[C]),
                 .rd_valid(read_in[t]),.rd_ready(read_ready[t]),.rd_packet(ri[t]),
@@ -69,7 +69,7 @@ module cluster_tb;
             assign read_in[t]=0;
             assign ri[t]=0;
             assign ack_accept[t]=0;
-            m16_slice #(.NODE(t)) slice_ctrl(
+            npu_slice #(.NODE(t)) slice_ctrl(
                 .clk,.rst_n,.rd_valid(read_out[t]),.rd_ready(read_accept[t]),.rd_packet(ro[t]),
                 .tx_valid(df_in[t]),.tx_ready(df_ready[t]),.tx_packet(di[t]),
                 .rx_valid(df_out[t]),.rx_ready(df_accept[t]),.rx_packet(dout[t]),

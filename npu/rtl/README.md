@@ -10,7 +10,7 @@
 source npu/env.sh
 out=$(mktemp -d)
 python3 npu/rtl/tests.py "$out/regression" --long
-verilator --lint-only -Wall --top-module m16_cluster npu/rtl/m16*.sv
+verilator --lint-only -Wall --top-module npu_cluster npu/rtl/npu*.sv
 ```
 
 默认使用 PATH 或本仓库 .local/tools 下的 Icarus Verilog 与 vvp。显式传入 `--sim vcs` 必须能调用 vcs，本机未验证 VCS 路径。默认 Shared 上限为 65,536 块，小镜像务必设置实际块数。参数 `--seed` 改变反压相位与完成延迟，允许 0 至 999,999,999。
@@ -28,9 +28,9 @@ verilator --lint-only -Wall --top-module m16_cluster npu/rtl/m16*.sv
 
 ## 控制边界
 
-- [m16_decode.sv](m16_decode.sv) 独立检查 28 个 opcode、空字段、各索引及列数。VFIL 可携带任意 binary32 位型。向量输入输出和 ACC 输入输出各自形成位掩码，MMA.Z 无 ACC 读依赖。
-- [m16_core_ctrl.sv](m16_core_ctrl.sv) 每核顺序发射，16 位 PC 表示静态字索引，20 位 seq 为动态序号。长度与 Shared 容量用 17 位表示，包括 65,536。LOOP 只提交一次，保存体首、体尾和剩余遍数。在体尾实际接受时才回跳或退出。嵌套、跨度越界、体内 EXIT、提前退出和遗漏 EXIT 均拒绝。运行时动态预算最后一个序号仅允许 EXIT。主机还会预检预计展开量，避免无效长仿真。
-- [m16_cluster.sv](m16_cluster.sv) 单次启动锁存 active mask、各核 ROM 长度与 Shared 上限。IDLE 仅在外部已静默时接受启动。RUN 等待全部活跃核退出。任一故障同时抑制所有核本拍发射，保存故障掩码和每核原因，进入 DRAIN。外部确认所有未完成操作已排空或撤销后，进入 REPORT 并保持结果直到消费。空掩码直接失败。复位是低有效同步复位，外部也须复位或排空旧完成事件。
+- [npu_decode.sv](npu_decode.sv) 独立检查 28 个 opcode、空字段、各索引及列数。VFIL 可携带任意 binary32 位型。向量输入输出和 ACC 输入输出各自形成位掩码，MMA.Z 无 ACC 读依赖。
+- [npu_core_ctrl.sv](npu_core_ctrl.sv) 每核顺序发射，16 位 PC 表示静态字索引，20 位 seq 为动态序号。长度与 Shared 容量用 17 位表示，包括 65,536。LOOP 只提交一次，保存体首、体尾和剩余遍数。在体尾实际接受时才回跳或退出。嵌套、跨度越界、体内 EXIT、提前退出和遗漏 EXIT 均拒绝。运行时动态预算最后一个序号仅允许 EXIT。主机还会预检预计展开量，避免无效长仿真。
+- [npu_cluster.sv](npu_cluster.sv) 单次启动锁存 active mask、各核 ROM 长度与 Shared 上限。IDLE 仅在外部已静默时接受启动。RUN 等待全部活跃核退出。任一故障同时抑制所有核本拍发射，保存故障掩码和每核原因，进入 DRAIN。外部确认所有未完成操作已排空或撤销后，进入 REPORT 并保持结果直到消费。空掩码直接失败。复位是低有效同步复位，外部也须复位或排空旧完成事件。
 - 取指端按 PC 提供指令，如果提供方已拉高 valid 且尚未接受，须保持该字到接受或取消。未收到有效指令时可继续登记 DMA 完成。下游在命令接受时锁存全部源，对未可见的向量或累加写回从下一拍起提供 v_pending、acc_pending。控制器对 RAW、WAW 与 EXIT 等待写回。源快照避免后续覆盖破坏在途操作。LDS、VST、STS 的本地访问需要阻塞语义，若真实端口尚未完成，应由 sink_ready 限制后继访问。
 - 每个 DMA 占用 token 和本地块，Shared 同块仅允许并发读。dma_done 每个 token 只允许一次，必须晚于分配。完成位寄存一拍，WAIT 接受才归还 token 和地址，加载目标在此时生效。一个 WAIT 提交与另一笔完成可以同拍发生。传输错误、旧代次和跨域脉冲捕获仍需网络接口处理。
 - 每核维护 16,384 位本地块初始化位图、16 位 VLM 和 8 位 ACC 初始化掩码。当前实现为可综合寄存器描述，含大复位扇出和组合查询。后续布局与工艺库评估需比较分组位图、代次标签和多拍查询的面积及时序。没有 SRAM 推断、综合或物理收敛结论。

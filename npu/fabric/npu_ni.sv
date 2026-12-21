@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Four slots are owned by the controller until WAIT. Local and slice memory
 // use independent 128-byte read/write ports for this transport experiment.
-module m16_ni #(parameter logic [5:0] NODE=7) (
+module npu_ni #(parameter logic [5:0] NODE=7) (
     input wire clk,rst_n,
     input wire submit,store,
     input wire [1:0] token,

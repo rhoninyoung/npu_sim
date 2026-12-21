@@ -4,7 +4,7 @@ module decode_tb;
     wire [7:0] op,d,a,b,ar,aw;
     wire [15:0] l,s,vr,vw;
     wire illegal, local_read, local_write;
-    m16_decode dut(.*);
+    npu_decode dut(.*);
     reg bad,rd,wr;
     reg [15:0] e_vr,e_vw;
     reg [7:0] e_ar,e_aw;
