@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NPU · 算子 Roofline</title>
+<style>
+*{box-sizing:border-box}body{background:#eef2f4;color:#173244;font:15px/1.6 system-ui,"PingFang SC",sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1420px;margin:auto;padding:24px}header,section,aside{border-radius:15px;background:white;border:1px solid #d9e2e5;padding:22px}header{background:#102e3f;color:white;padding:25px 30px}article{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(340px,1fr);gap:16px;margin:16px 0;align-items:start}h1,h2,h3,p{margin:0 0 8px}h1{font-size:clamp(21px,3vw,34px)}h2{font-size:19px}h3{font-size:15px;margin-top:18px}small{color:#8ce1d5;letter-spacing:1.4px}header p{color:#d5e8f0}section,aside{min-width:0}aside{position:sticky;top:10px}.muted,footer{font-size:13px;color:#486176}label{display:inline-block;margin:0 14px 8px 0}select,button{font:inherit;font-size:14px;background:#fafcfd;color:#154659;border:1px solid #cad9de;border-radius:5px;padding:4px 7px;cursor:pointer}button:hover,.sel button{background:#096c70;color:white}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}td,th{white-space:nowrap;text-align:right;padding:6px 7px;border-bottom:1px solid #e6edef}td:first-child,th:first-child{text-align:left}th{color:#496276}.sel{background:#e2f5ef}a{color:#096c70}td.bar{min-width:87px;background:linear-gradient(to right,#bde8dc var(--q),transparent var(--q))}strong{color:#00736e}.strip{height:14px;border-radius:3px;display:flex;background:#dde7eb;overflow:hidden;margin:10px 0}.item{display:flex;justify-content:space-between;gap:5px;padding:3px 0}.key{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}footer{margin-top:15px}#op{overflow-wrap:anywhere}svg{max-width:100%}details{margin:12px 0}summary{cursor:pointer;color:#086865}
+@media(max-width:1000px){article{grid-template-columns:1fr}aside{position:static}main{padding:10px}section,aside,header{padding:14px}}
+</style>
+<main>
+<header><small>NPU　/　算子实验</small><h1>37 项算子与融合实现的性能上限</h1>
+<p>26 个基础算子　·　8 个组合内核　·　3 个融合图　｜　220 组指令与 BookSim2 联合回放</p>
+<p>按共同时基的抽象周期比较。页面下方单列 16 核 GEMM 的 RTL 仿真。尚无芯片实测。</p></header>
+<article>
+<section>
+<h2>单次启动，从程序发射到最慢核退出</h2>
+<label>样本 <select id="group"><option value="wide">大矩阵 · 34 项</option><option value="aligned">小矩阵 · 对齐</option><option value="tail">小矩阵 · 尾块</option><option value="graph">3 个融合图</option><option value="suite">10 组联合验证样例</option></select></label>
+<label>精度 <select id="dtype"><option value="fp16">FP16</option><option value="bf16">BF16</option></select></label>
+<label>对标 <select id="basis"><option value="ideal">逻辑工作量</option><option value="chip">实际指令与流量</option><option value="mapped">固定分核与路径</option></select></label>
+<label>排序 <select id="sort"><option value="name">名称</option><option value="pct">低达成率优先</option><option value="gap">大周期差优先</option></select></label>
+<p id="note" class="muted"></p>
+<p class="muted">点击名称展开。吞吐单位为有效输出元素/抽象周期，行归约只计每行的一个结果。进度条为达成率。</p>
+<div class="scroll"><table><thead><tr><th>实现</th><th>活跃核</th><th>下限周期</th><th>回放周期</th><th>吞吐上限</th><th>回放吞吐</th><th>达成率</th></tr></thead><tbody id="body"></tbody></table></div>
+</section>
+<aside><h2 id="op"></h2><p id="shape" class="muted"></p><div id="summary"></div>
+<h3>同一次回放，三个比较基准</h3><div id="levels"></div>
+<h3>关键核的发射与停顿</h3><div id="stalls"></div>
+<p class="muted">各项时间互斥，合计为本次启动总周期。WAIT 包含等待 DMA 可见的时间，不能全部归因于网络拥塞。</p>
+<div id="curve"></div><details><summary>资源服务周期明细</summary><div id="services"></div></details><div id="proof"></div>
+</aside></article>
+<section><h2>16 核并发 GEMM · 独立的 RTL 仿真</h2>
+<p class="muted">每核 256 个 FMA 位置，完整 K16 用 16 次外积更新。纯计算上限 8,192 FLOP/拍。固定开销包含该关键核不可重叠的发射、读、写与矩阵执行。此表不使用上方的抽象周期。</p>
+<div class="scroll"><table><thead><tr><th>样本</th><th>精度</th><th>M × N × K</th><th>RTL 拍数</th><th>有效 FLOP/拍</th><th>计算峰值占比</th><th>关键核固定开销占比</th></tr></thead><tbody id="rtl"></tbody></table></div></section>
+<footer>本页不访问网络。<a href="tables.md">分组明细</a> · <a href="profile.csv">220 组 CSV</a> · <a href="rtl.csv">RTL CSV</a> · <a href="profile.json">全部数据</a></footer></main>
+<script>
+const D=/*DATA*/;
+const el=id=>document.getElementById(id);
+const f=(v,n=2)=>v.toLocaleString('en-US',{minimumFractionDigits:n,maximumFractionDigits:n});
+const unit={ideal:'逻辑工作量',chip:'实际指令与流量',mapped:'固定分核与路径'};
+const name=r=>r.shape==='suite'?r.case.split('-')[0]+' / '+r.name:r.name;
+const line=(a,b)=>'<div class="item"><span>'+a+'</span><b>'+b+'</b></div>';
+const col=['#087e78','#315889','#b07929','#735998','#8ba34d','#96969b','#b75458','#4690aa','#426263'];
+let selected='mm-fp16-wide',rows=[];
+function pick(i){selected=rows[i].case;render()}
+function render(){
+ const g=el('group').value,dt=el('dtype').value,b=el('basis').value,s=el('sort').value;
+ el('dtype').disabled=g==='suite';
+ rows=D.rows.filter(r=>r.shape===g&&(g==='suite'||r.dtype===dt));
+ rows.sort((x,y)=>s==='pct'?x[b+'_pct']-y[b+'_pct']:s==='gap'?(y.cycles-y[b+'_cycles'])-(x.cycles-x[b+'_cycles']):name(x).localeCompare(name(y)));
+ const prev=D.rows.find(r=>r.case===selected);
+ let r=rows.find(r=>r.case===selected)||rows.find(r=>r.name===prev.name)||rows[0];
+ selected=r.case;
+ el('note').textContent=({wide:'256×128 输入，矩阵输出列数 128，34 项全部启用 16 核。',aligned:'32×48 输入，矩阵输出列数 64。',tail:'37×49 输入，矩阵输出列数 61，基础二元算子用行广播。',graph:'3 个专用图各自按原形状评测。',suite:'使用联合验证的合成输入与各自的精度。'})[g];
+ el('body').innerHTML=rows.map((q,i)=>'<tr class="'+(q===r?'sel':'')+'"><td><button onclick="pick('+i+')" aria-pressed="'+(q===r)+'">'+name(q)+'</button></td><td>'+q.active+'</td><td>'+f(q[b+'_cycles'])+'</td><td>'+f(q.cycles,0)+'</td><td>'+f(q[b+'_outputs_per_cycle'])+'</td><td>'+f(q.actual_outputs_per_cycle)+'</td><td class="bar" style="--q:'+q[b+'_pct']+'%">'+f(q[b+'_pct'])+'%</td></tr>').join('');
+ el('op').textContent=name(r)+' · '+r.dtype.toUpperCase();
+ el('shape').textContent=r.inputs.map(x=>x.join('×')).join('，')+' → '+r.output.join('×');
+ el('summary').innerHTML=line('回放周期',f(r.cycles,0))+line('快速估算 / 收敛轮数',f(r.proxy,0)+' / '+r.rounds)+line('最小逻辑字节',f(r.logical_bytes,0))+line('实际 DMA 字节',f(r.dma_bytes,0)+'　×'+f(r.dma_amplification))+line('当前上限由以下资源确定',r[b+'_resource']);
+ el('levels').innerHTML=Object.keys(unit).map(k=>line(unit[k],f(r[k+'_cycles'])+' 拍　'+f(r[k+'_pct'])+'%')).join('');
+ const costs=Object.entries({'发射':r.critical_issue,...r.critical_stalls}).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+ el('stalls').innerHTML='<b>C'+r.critical_core+'</b><div class="strip">'+costs.map(([k,v],i)=>'<span style="background:'+col[i%col.length]+';width:'+100*v/r.cycles+'%"></span>').join('')+'</div>'+costs.map(([k,v],i)=>line('<i class="key" style="background:'+col[i%col.length]+'"></i>'+k,f(v,0)+'　'+f(100*v/r.cycles,1)+'%')).join('');
+ el('services').innerHTML=Object.entries(r[b+'_service']).sort((a,b)=>b[1]-a[1]).map(([k,v])=>line(k,f(v))).join('');
+ el('proof').innerHTML='<a href="../../../'+r.evidence+'/sim/summary.json">本次回放</a> · <a href="../../../'+r.evidence+'/sim/core.csv">指令明细</a>';
+ el('curve').innerHTML=r.matmul_flops?line('矩阵有效 FLOP/周期',f(r.matrix_flops_per_cycle))+line('对应矩阵上限',f(r[b+'_matrix_flops_per_cycle']))+'<p class="muted">矩阵工作量计 2MNK，融合中的其他计算仍计时。</p>':'';
+}
+for(const key of ['basis','sort','dtype','group'])el(key).onchange=render;
+el('rtl').innerHTML=D.rtl.map(r=>'<tr><td>'+r.case+'</td><td>'+r.dtype.toUpperCase()+'</td><td>'+[r.m,r.n,r.k].join('×')+'</td><td>'+f(r.rtl_edges,0)+'</td><td>'+f(r.useful_flops_per_edge)+'</td><td>'+f(r.useful_pct)+'%</td><td>'+f(r.critical_fixed_pct)+'%</td></tr>').join('');
+render();
+</script></html>

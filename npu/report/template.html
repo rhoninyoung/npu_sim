@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NPU · 硅前评审</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f6f5;color:#152e36;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:0}main{max-width:1200px;margin:auto;padding:32px 26px}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,44px);margin-top:10px;letter-spacing:-.02em}h2{font-size:20px}header{background:#102e39;color:white;padding:27px 30px;border-radius:16px}header p{color:#ccdedf;font-size:15px}small{letter-spacing:.12em;color:#83ded1;font-weight:650}section{padding:22px 24px;background:white;border:1px solid #dbe5e4;border-radius:16px;min-width:0}article{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;margin:16px 0}.muted{color:#4c676e;font-size:13px;margin:.3em 0 1em}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}b,output,td{font-variant-numeric:tabular-nums}td,th{text-align:right;white-space:nowrap;padding:7px 8px;border-bottom:1px solid #ecf0f2}th{font-size:13px;color:#435e65}td:first-child,th:first-child{text-align:left}table{border-collapse:collapse;width:100%;font-size:14px}.scroll{overflow:auto}button,select{cursor:pointer;border:1px solid #d7e3e1;border-radius:6px;background:white;color:#184957;padding:5px 10px;font:inherit}button:hover,select:hover{border-color:#007f76}.chosen{background:#e4f5ef;font-weight:600;color:#076556}.chosen button{background:#046e64;color:white}a{color:#0c6967}.bar{height:11px;flex:1;min-width:96px;background:#edf2f3;border-radius:4px;overflow:hidden}.bar i{display:block;background:#109588;height:100%}.metric{display:flex;align-items:center;gap:12px;line-height:2.1;font-variant-numeric:tabular-nums}.metric span{min-width:85px}.metric b{text-align:right;min-width:65px}.map{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:12px 0}.map div{text-align:center;border-radius:6px;padding:5px;font-size:12px}.map b{display:block;font-size:16px}.crit{outline:2px solid #c17e2b}input{accent-color:#087f75;max-width:100%}footer{font-size:13px;margin:14px 0;color:#506972}output{font-weight:600;color:#096c63}.badge{color:#9b660f;background:#fff5dc;padding:3px 9px;border-radius:6px;font-size:12px}#explain,#note{margin-top:12px;font-size:14px}#note{padding:12px;background:#f1f6f6;border-radius:10px}#graph{margin-top:16px}#price{margin-top:12px}select{max-width:100%}
+@media(max-width:920px){article{grid-template-columns:1fr}main{padding:12px}section,header{padding:18px}td,th{padding:6px;font-size:13px}}
+</style>
+<main>
+<header><div class="row"><small>NPU　/　PRE-SILICON</small><span class="badge">联合仿真 · 未经芯片实测</span></div><h1>16 核 NPU 联合评审</h1>
+<p>M16N16K16　·　6×6 自研 Mesh　·　FP16 / BF16　·　01–03 为探索模型，04 单列并发 RTL 仿真</p></header>
+<article><section><h2>01　调度收益</h2><p class="muted">选择一个内核，查看入选程序的分核和停顿。倍数以同版本串行调度为基准。</p>
+<div class="scroll"><table><thead><tr><th>内核</th><th>精度</th><th>串行</th><th>入选</th><th>倍数</th></tr></thead><tbody id="kernels"></tbody></table></div><p id="note"></p></section>
+<section><h2 id="headline"></h2><p class="muted" id="shape"></p><div id="cores" class="map"></div><div class="muted">按物理核位置排列。颜色越深，结束越晚。描边标记首个最晚结束的核。</div><div id="stalls"></div><p id="explain"></p></section></article>
+<section><div class="row"><h2>02　固定指令，改变硬件假设</h2><select id="hardware" aria-label="敏感性算例"></select></div><p class="muted">同一 ROM 与输入重跑，列出关键核等待和总周期变化。多项改动单列，不叠加独立收益。</p>
+<div class="scroll"><table><thead><tr><th>硬件假设</th><th>总周期</th><th>对参考变化</th><th>关键核</th><th>关键核 WAIT</th><th>收敛轮数</th></tr></thead><tbody id="prices"></tbody></table></div></section>
+<section id="graph"><div class="row"><h2>03　图融合与启动开销</h2><select id="model" aria-label="模型"></select></div>
+<p class="muted">滑动改变每次启动的假设开销。总量等于原回放周期加上启动次数乘以单次开销。此处没有额外加入 DDR 或同步开销。</p>
+<div class="row"><label for="cost">每次启动额外周期　<output id="h"></output></label><input style="flex:1" id="cost" type="range" min="0" max="100" value="0" step="1"></div>
+<div class="scroll"><table id="price"><thead><tr><th>实现</th><th>启动</th><th>DMA 字节</th><th>Shared 字节</th><th>回放</th><th>含开销</th></tr></thead><tbody id="variants"></tbody></table></div>
+<p id="decision"></p></section>
+<section style="margin-top:16px"><div class="row"><h2>04　同一 128³ 数据，两种执行约束</h2>
+<select id="basis" aria-label="选择排序依据"><option value="rtl">按阻塞 RTL 排序</option><option value="model">按联合模型排序</option></select></div>
+<p class="muted">每列在自己的时间单位内比较。探索模型允许执行重叠，阻塞式 RTL 在访存和计算期间暂停取指。两者均运行 M16N16K16。</p>
+<div class="scroll"><table><thead><tr><th>程序</th><th>DMA 字节</th><th>联合模型抽象周期</th><th>16 核 RTL 边沿</th><th>关键核</th><th>读等待</th><th>写等待</th><th>其他间隔</th></tr></thead><tbody id="physical"></tbody></table></div>
+<p id="tie"></p><p class="muted">等待与间隔均取 RTL 关键核，其他间隔含无法拆分的访存和 WAIT。各列不跨模型相加。</p>
+<div class="row"><h2>关键核的执行时间分配</h2><select id="plan" aria-label="选择 128³ 程序"></select></div>
+<div id="edgeCost"></div><p id="holdout" class="muted"></p></section>
+<footer>所有结果来自同一组本地验收。全图 RTL 按核复用，另有 16 核并发 GEMM 测试。图级输入为合成数据。
+<a href="results.json">核查数据</a></footer>
+</main>
+<script>
+const D=/*DATA*/;
+const by=id=>document.getElementById(id);
+const f=n=>n.toLocaleString("en-US");
+const labels={square128:"128³ GEMM",prefill:"Prefill",decode:"Decode",swiglu:"SwiGLU",softmax:"Softmax",layer:"LayerNorm",rms:"RMSNorm",transpose:"转置",vector:"向量加",gelu:"GELU"};
+const hw={reference:"参考配置",serial_k:"MMA 间隔和延迟 16 拍",k4:"MMA 间隔 4 拍",tdma16:"TDMA 间隔 16 拍",local128:"LSU 128 B/拍",direct32:"DF 32 B/拍",stripe8:"按低三位分片",sfu32:"SFU 32 路",vp64:"VP 64 路",vlm1:"VLM 每线程 1 字",supply:"LSU 128 B + TDMA 16 拍",supply_serial_k:"上一项 + MMA 间隔和延迟 16 拍"};
+const factors={serial:"串行",scheduled:"调度",fused:"通用融合",attention:"分数融合"};
+const scenarios=[...new Set(D.sensitivity.map(x=>x.case))];
+by("hardware").innerHTML=scenarios.map(k=>'<option value="'+k+'">'+labels[k]+'</option>').join('');
+function prices(){
+ const rows=D.sensitivity.filter(r=>r.case===by("hardware").value);
+ const best=Math.min(...rows.map(r=>r.cycles));
+ by("prices").innerHTML=rows.map(r=>'<tr class="'+(best===r.cycles?'chosen':'')+'"><td>'+hw[r.variant]+'</td><td>'+f(r.cycles)+'</td><td>'+(r.delta>0?'+':'')+r.delta+'</td><td>'+r.critical_core+'</td><td>'+r.critical_wait+'</td><td>'+r.rounds+'</td></tr>').join('');
+}
+function choose(i){
+ const k=D.kernels[i];
+ by("kernels").innerHTML=D.kernels.map((q,j)=>'<tr class="'+(j===i?'chosen':'')+'"><td><button onclick="choose('+j+')" aria-pressed="'+(i===j)+'">'+labels[q.name]+'</button></td><td>'+q.dtype.toUpperCase()+'</td><td>'+f(q.baseline)+'</td><td>'+f(q.best)+'</td><td>'+q.speedup.toFixed(2)+'×</td></tr>').join('');
+ by("headline").textContent=labels[k.name]+'　·　核结束周期';
+ by("shape").textContent=k.shapes.map(a=>a.join('×')).join('，')+'　/　'+k.candidates+' 个候选，'+k.finalists+' 个联合回放';
+ by("cores").innerHTML=k.ends.map((v,n)=>'<div class="'+(n===k.critical?'crit':'')+'" style="background:rgba(7,92,95,'+(0.06+0.91*v/k.best)+');color:'+(v>k.best*.61?'white':'#183e44')+'">C'+String(n).padStart(2,"0")+'<b>'+f(v)+'</b></div>').join('');
+ by("stalls").innerHTML=Object.entries({"指令发射":k.instructions,...k.stalls}).filter(a=>a[1]).sort((a,b)=>b[1]-a[1]).map(([q,n])=>'<div class="metric"><span>'+q+'</span><div class="bar"><i style="width:'+100*n/k.best+'%"></i></div><b>'+f(n)+'</b></div>').join('');
+ by("explain").textContent='关键核 C'+k.critical+' 的发射与停顿合计 '+f(k.best)+' 周期。网络反馈 '+k.rounds+' 轮收敛。';
+ by("note").textContent='DMA 从 '+f(k.before_bytes)+' B 到 '+f(k.after_bytes)+' B。'+(k.name==='square128'?'同一形状下网格分核为 '+f(D.regression.grid_cycles)+' 周期，该模型下减少 '+(100*(1-k.best/D.regression.grid_cycles)).toFixed(2)+'%。并发 RTL 选型见第 04 节。':'代理优选 #'+k.proxy+'，反馈后采用 #'+k.winner+'。');
+ if(scenarios.includes(k.name)){by("hardware").value=k.name;prices();}
+}
+by("model").innerHTML=D.graphs.map((g,i)=>'<option value="'+i+'">'+g.case+'</option>').join('');
+function graph(){
+ const g=D.graphs[Number(by("model").value)],h=Number(by("cost").value);
+ by("h").textContent=h;
+ const rows=Object.entries(g.variants).map(([k,v])=>({k,...v,total:v.linked_cycles+v.launches*h})).sort((a,b)=>a.total-b.total||a.dma_bytes-b.dma_bytes);
+ by("variants").innerHTML=rows.map((r,i)=>'<tr class="'+(i?'':'chosen')+'"><td>'+factors[r.k]+'</td><td>'+r.launches+'</td><td>'+f(r.dma_bytes)+'</td><td>'+f(r.shared)+'</td><td>'+f(r.linked_cycles)+'</td><td>'+f(r.total)+'</td></tr>').join('');
+ by("decision").textContent='当前假设下选择'+factors[rows[0].k]+'。'+(g.case.startsWith('decode')?'单次开销为 11 时两种融合周期相同，按流量较少者优先。':'结果仅适用于本次输入形状和指定配置。');
+}
+by("hardware").onchange=prices;by("cost").oninput=graph;by("model").onchange=graph;
+function physical(){
+ const field=by("basis").value;
+ const names={"grid":"网格分核","trial-00":"单块串行","trial-10":"列优先","trial-11":"蛇形","second":"蛇形 · 3 token","third":"提前写回"};
+ const rows=D.schedules.slice().sort((a,b)=>a[field]-b[field]);
+ const best=rows.filter(r=>r[field]===rows[0][field]);
+ by("plan").innerHTML=rows.map(r=>'<option value="'+r.key+'">'+names[r.key]+'</option>').join('');
+ by("plan").value=rows[0].key;
+ edgeCost();
+ by("physical").innerHTML=rows.map(r=>'<tr class="'+(r[field]===rows[0][field]?'chosen':'')+'"><td>'+names[r.key]+'</td><td>'+f(r.traffic)+'</td><td>'+f(r.model)+'</td><td>'+f(r.rtl)+'</td><td>C'+r.critical.core+'</td><td>'+f(r.critical.wait_load)+'</td><td>'+f(r.critical.wait_store)+'</td><td>'+f(r.critical.memory+r.critical.ambiguous)+'</td></tr>').join('');
+ by("tie").textContent='当前口径下最少的为 '+best.map(r=>names[r.key]).join(' 和 ')+'。没有换算为实际器件时延。';
+}
+function edgeCost(){
+ const r=D.schedules.find(x=>x.key===by('plan').value),c=r.critical;
+ const parts={"发射":c.issue,"本地读":c.loads,"矩阵执行":c.matrix,"本地写":c.stores,"读等待":c.wait_load,"写等待":c.wait_store,"其他间隔":c.memory+c.ambiguous};
+ by('edgeCost').innerHTML=Object.entries(parts).map(([key,value])=>'<div class="metric"><span>'+key+'</span><div class="bar"><i style="width:'+100*value/r.rtl+'%"></i></div><b>'+f(value)+'</b></div>').join('');
+}
+const V=D.validation;
+by('holdout').textContent='BF16 K97 补充验证，调度前后分别为 '+f(V.before)+' 和 '+f(V.after)+' 拍。共 '+V.runs+' 次仿真，逐周期模型与 RTL 的 '+f(V.issued)+' 条指令发射时刻一致。';
+by('plan').onchange=edgeCost;
+by("basis").onchange=physical;physical();
+by("model").value='2';choose(0);graph();
+</script></html>

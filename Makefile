@@ -1,0 +1,69 @@
+SHELL := /bin/bash
+JOBS ?= 4
+QUAL_OUT ?= runs/qualification
+NPU_BUILD ?= $(CURDIR)/build
+NPU_PYTHON ?= $(CURDIR)/.venv/bin/python
+NPU_MESHSIM ?= $(CURDIR)/.local/bin/meshsim
+export NPU_BUILD NPU_PYTHON NPU_MESHSIM
+export PYTHONDONTWRITEBYTECODE := 1
+export PATH := $(dir $(NPU_PYTHON)):$(CURDIR)/.local/tools/icarus-verilog/13.0/bin:$(CURDIR)/.local/tools/verilator/5.054/bin:$(PATH)
+
+.PHONY: build setup k16 test demo rtl operators distributed stream network qualification
+build:
+	@test -x "$(NPU_PYTHON)" || { echo "Run make setup first or set NPU_PYTHON."; exit 1; }
+	cmake -S . -B "$(NPU_BUILD)" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE="$(NPU_PYTHON)"
+	cmake --build "$(NPU_BUILD)" --parallel $(JOBS)
+
+# Minimal first program, isolated from the Python toolchain and CTest.
+k16:
+	cmake -S . -B "$(NPU_BUILD)-k16" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(NPU_BUILD)-k16" --parallel $(JOBS)
+	NPU_BUILD="$(NPU_BUILD)-k16" python3 -E -S -B -m npu.examples.k16
+
+setup:
+	@test -x .venv/bin/python || uv venv --python 3.11 .venv
+	uv pip install --python .venv/bin/python -r requirements.lock
+
+test: build
+	ctest --test-dir "$(NPU_BUILD)" --output-on-failure
+
+demo: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/demo.XXXXXXXX); \
+	"$(NPU_PYTHON)" -m npu.demo "$$out/block" --model block --dtype bf16; \
+	echo "$$out/block/summary.json"
+
+rtl: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/rtl.XXXXXXXX); \
+	"$(NPU_PYTHON)" npu/tile/check.py "$$out/array" --cores 16; \
+	echo "$$out/array/summary.json"
+
+operators: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/operators.XXXXXXXX); \
+	"$(NPU_PYTHON)" -m npu.oplab.coverage "$$out/basics"; \
+	echo "$$out/basics/summary.json"
+
+distributed: build
+	bash npu/experiments/gemm_cost/regress.sh
+	"$(NPU_PYTHON)" -m npu.experiments.gemm_cost.compile
+	"$(NPU_PYTHON)" -m npu.experiments.gemm_cost.stress
+
+stream: build
+	mkdir -p reports/gemm-stream
+	bash npu/experiments/gemm/build.sh
+	@set -e; for phase in inputs run aot ports check_sv audit; do \
+	  "$(NPU_PYTHON)" -m npu.experiments.gemm.$$phase; \
+	done
+
+network:
+	@test -f "$(NPU_MESHSIM)" && test -x "$(NPU_MESHSIM)" || { echo "Set NPU_MESHSIM to a compatible AXI simulator. See docs/verification.md."; exit 1; }
+	@test -x "$(NPU_PYTHON)" || { echo "Run make setup first or set NPU_PYTHON."; exit 1; }
+	"$(NPU_PYTHON)" npu/sim/tests.py
+
+qualification: build network
+	@test ! -e "$(QUAL_OUT)" || { echo "Choose a new output directory with QUAL_OUT=..."; exit 1; }
+	"$(NPU_PYTHON)" -m npu.qualify "$(QUAL_OUT)"
+	"$(NPU_PYTHON)" -m npu.review "$(QUAL_OUT)" --deep
+	"$(NPU_PYTHON)" -m npu.report.render "$(QUAL_OUT)" "$(QUAL_OUT)/report"

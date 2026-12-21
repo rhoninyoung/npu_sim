@@ -1,0 +1,86 @@
+"""Witnesses for audit failures in target narrowing, constant handling and trace identity."""
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+from npu.compiler import compile_export
+from npu.demo import put_inputs,read_outputs
+from npu.execute import execute
+from npu.isa import encode,sha,emit_programs
+from npu.kernels import standalone,generate,Plan
+from npu.oracle import random_inputs,make_image
+from npu.runtime import Device
+from npu.tile.cycles import simulate
+from npu.tile.correlate import check_identity
+from npu.tile.stream import generate_stream
+from npu.tile.target import choose
+from npu.tune import search
+
+
+class Tile(unittest.TestCase):
+    def test_constant_target(self):
+        class Constant(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.register_buffer("w",torch.eye(16,dtype=torch.float16))
+            def forward(self,x):
+                return x@self.w
+        x=torch.arange(256,dtype=torch.float16).reshape(16,16)
+        ep=torch.export.export(Constant(),(x,))
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)
+            m=compile_export(ep,path/"aot",target="blocking-gemm")
+            self.assertEqual(m["schedule_target"],"blocking-gemm")
+            put_inputs(path/"inputs",m,(x,))
+            execute(path/"aot",path/"inputs",path/"result")
+            self.assertTrue(torch.equal(x,read_outputs(path/"result")[0]))
+
+    def test_physical_limits(self):
+        exit_op=encode("EXIT")
+        programs=[[exit_op] for _ in range(16)]
+        with self.assertRaisesRegex(ValueError,"Shared capacity"):
+            simulate(programs,16,513)
+        programs[0]=[encode("TDMA_LD",0,64,0),encode("WAIT",0),exit_op]
+        with self.assertRaisesRegex(ValueError,"local capacity"):
+            simulate(programs,16,1)
+        programs[0]=[exit_op]*257
+        with self.assertRaisesRegex(ValueError,"ROM capacity"):
+            simulate(programs,16,1)
+
+    def test_identity(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)
+            prog=path/"program"
+            emit_programs([[encode("EXIT")] for _ in range(16)],prog)
+            for name in ("input.bin","expected.bin","shared.bin"):
+                (path/name).write_bytes(bytes(512))
+            hw=dict(cores=1,input_sha256=sha(path/"input.bin"),shared_sha256=sha(path/"shared.bin"),
+                    program_sha256=[sha(prog/f"c{i:02}.bin") for i in range(16)])
+            trace=path/"issue.csv"
+            trace.write_text("cycle,core,seq,pc,word\n0,0,0,0,ff00000000000000\n")
+            check_identity(path,hw)
+            trace.write_text(trace.read_text().replace("ff00","1000"))
+            with self.assertRaisesRegex(ValueError,"issue/ROM"):
+                check_identity(path,hw)
+            (prog/"c00.bin").write_bytes(bytes(8))
+            with self.assertRaisesRegex(ValueError,"ROM drift"):
+                check_identity(path,hw)
+
+    def test_fallback(self):
+        task=standalone("mm",[(32,256),(256,272)])
+        result=choose(task,search(task),task.blocks)
+        plan=Plan(**result["trials"][result["winner"]]["plan"])
+        self.assertLessEqual(max(map(len,generate(task,plan))),256)
+
+    def test_early_stores(self):
+        device=Device()
+        for dtype,k in (("fp16",7),("bf16",47)):
+            t=standalone("mm",[(64,k),(k,64)])
+            original=make_image(t,random_inputs(t,dtype,721),dtype)
+            golden=device.launch(generate(t),original.copy(),dtype)
+            for w in (2,3,4):
+                for r in range(4):
+                    p=generate_stream(t,Plan(w,2,2,"snake",True,4),r)
+                    t.check(p)
+                    self.assertEqual(device.launch(p,original.copy(),dtype),golden)

@@ -1,0 +1,28 @@
+# Dependencies and local tools
+/.local/
+/.venv/
+/.env
+/.env.*
+# Generated files
+/build/
+/build-*/
+/runs/
+/reports/
+/dist/
+/scratch/
+__pycache__/
+*.py[cod]
+*.vvp
+*.vcd
+*.fst
+*.pt2
+*.pt
+*.safetensors
+*.ckpt
+*.bin
+*.so
+*.dylib
+obj_dir/
+.DS_Store
+.ruff_cache/
+.pytest_cache/
