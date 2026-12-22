@@ -26,7 +26,7 @@
 <div id="curve"></div><details><summary>资源服务周期明细</summary><div id="services"></div></details><div id="proof"></div>
 </aside></article>
 <section><h2>16 核并发 GEMM · 独立的 RTL 仿真</h2>
-<p class="muted">每核 256 个 FMA 位置，完整 K16 用 16 次外积更新。纯计算上限 8,192 FLOP/拍。固定开销包含该关键核不可重叠的发射、读、写与矩阵执行。此表不使用上方的抽象周期。</p>
+<p class="muted">每核 16 级 TensorCore，满流水时 16 核共 131,072 FLOP/拍。关键核固定开销包含发射、本地读写的最少拍数。矩阵依赖等待单列，重叠的计算不重复计费。此表不使用上方的抽象周期。</p>
 <div class="scroll"><table><thead><tr><th>样本</th><th>精度</th><th>M × N × K</th><th>RTL 拍数</th><th>有效 FLOP/拍</th><th>计算峰值占比</th><th>关键核固定开销占比</th></tr></thead><tbody id="rtl"></tbody></table></div></section>
 <footer>本页不访问网络。<a href="tables.md">分组明细</a> · <a href="profile.csv">220 组 CSV</a> · <a href="rtl.csv">RTL CSV</a> · <a href="profile.json">全部数据</a></footer></main>
 <script>

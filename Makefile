@@ -8,7 +8,7 @@ export NPU_BUILD NPU_PYTHON NPU_MESHSIM
 export PYTHONDONTWRITEBYTECODE := 1
 export PATH := $(dir $(NPU_PYTHON)):$(CURDIR)/.local/tools/icarus-verilog/13.0/bin:$(CURDIR)/.local/tools/verilator/5.054/bin:$(PATH)
 
-.PHONY: build setup k16 test demo rtl operators distributed stream network qualification
+.PHONY: build setup k16 test demo rtl tensor panel isa-gemm operators distributed stream network qualification
 build:
 	@test -x "$(NPU_PYTHON)" || { echo "Run make setup first or set NPU_PYTHON."; exit 1; }
 	cmake -S . -B "$(NPU_BUILD)" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE="$(NPU_PYTHON)"
@@ -38,6 +38,24 @@ rtl: build
 	@set -e; out=$$(mktemp -d runs/rtl.XXXXXXXX); \
 	"$(NPU_PYTHON)" npu/tile/check.py "$$out/array" --cores 16; \
 	echo "$$out/array/summary.json"
+
+tensor: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/tensor.XXXXXXXX); \
+	echo "$$out"; \
+	"$(NPU_PYTHON)" -m npu.tile.tensor_check "$$out/verify"
+
+isa-gemm: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/isa-gemm.XXXXXXXX); \
+	echo "$$out"; \
+	"$(NPU_PYTHON)" -m npu.panel.native_check "$$out/verify" $(if $(PANEL_ARCHIVE),--archive "$(PANEL_ARCHIVE)")
+
+panel: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/panel.XXXXXXXX); \
+	echo "$$out"; \
+	"$(NPU_PYTHON)" -m npu.panel.check "$$out/verify"
 
 operators: build
 	@mkdir -p runs

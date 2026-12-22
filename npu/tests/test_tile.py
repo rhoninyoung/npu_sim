@@ -15,6 +15,7 @@ from npu.tile.cycles import simulate
 from npu.tile.correlate import check_identity
 from npu.tile.stream import generate_stream
 from npu.tile.target import choose
+from npu.tile.tensor_check import validate
 from npu.tune import search
 
 
@@ -35,6 +36,48 @@ class Tile(unittest.TestCase):
             put_inputs(path/"inputs",m,(x,))
             execute(path/"aot",path/"inputs",path/"result")
             self.assertTrue(torch.equal(x,read_outputs(path/"result")[0]))
+
+    def test_tensor_pipeline(self):
+        # Same-tag WAW can stream. Reads must see the newest in-flight
+        # writer, including on the exact writeback edge.
+        p=[encode("TDMA_LD",0,0,0),encode("WAIT",0),encode("LDS",0,0),
+           encode("LOOP",32,1),encode("MMA.Z",3,0,0),encode("MMA",3,0,0),
+           encode("MMA.Z",1,0,0),encode("MMA",3,0,0),encode("STS",3,1),
+           encode("MMA.Z",0,0,0),encode("EXIT")]
+        trace,info=simulate([p]+[[encode("EXIT")]]*15,1,1)
+        first=trace[4][0]
+        self.assertEqual([r[0]-first for r in trace[4:]],
+                         [*range(32),47,48,63,79,96,112])
+        self.assertEqual(info["cycles"],first+113)
+
+    def test_matrix_trace_corruption(self):
+        # A later write overwrites ACC0. The first write must still be
+        # checked even though both final memory images are identical.
+        with tempfile.TemporaryDirectory() as folder:
+            case=Path(folder)
+            ref=case/"cmodel"
+            pred=case/"prediction"
+            ref.mkdir()
+            pred.mkdir()
+            for path in (case,ref):
+                (path/"shared.bin").write_bytes(bytes(512))
+            word=f'{encode("MMA.Z",0,0,0):016x}'
+            trace=[f'0,{i},{i},{word}\n' for i in range(2)]
+            (ref/"trace.csv").write_text('core,seq,pc,word\n'+''.join(trace))
+            (case/"issue.csv").write_text('cycle,core,seq,pc,word\n10,'+trace[0]+'11,'+trace[1])
+            (pred/"matrix.csv").write_text('cycle,core,seq,acc,stages\n26,0,0,0,c000\n27,0,1,0,8000\n')
+            bits='0'*2048
+            (ref/"matrix.csv").write_text(f'core,seq,acc,fp32\n0,0,0,{bits}\n0,1,0,{bits}\n')
+            def compare(first):
+                (case/"matrix.csv").write_text(
+                    f'cycle,core,acc,stages,fp32\n{first}\n27,0,0,8000,{bits}\n')
+                return validate(case,pred,1,False)
+            self.assertEqual(compare(f'26,0,0,c000,{bits}')['checked_fp32'],512)
+            for row in ('25,0,0,c000','26,0,1,c000','26,0,0,8000'):
+                with self.assertRaisesRegex(ValueError,"retirement"):
+                    compare(row+','+bits)
+            with self.assertRaisesRegex(ValueError,"FP32 mismatch"):
+                compare('26,0,0,c000,1'+bits[1:])
 
     def test_physical_limits(self):
         exit_op=encode("EXIT")

@@ -1,0 +1,18 @@
+{
+  "name": "MMA.PANEL",
+  "version": "D8-preview",
+  "scope": "exclusive cluster descriptor, separate from core ROM",
+  "fields": {
+    "opcode": [63,56], "r": [55,53], "c": [52,50], "wide": [49,49],
+    "bf16": [48,48], "m": [47,32], "n": [31,16], "k": [15,0]
+  },
+  "opcode": 216,
+  "max_panel_side": 6,
+  "max_groups": 256,
+  "tiles_per_slice": 8192,
+  "compact": {"max_panel_side": 4, "queue": 16, "return_bytes_per_slice": 128},
+  "read_bytes_per_slice": 128,
+  "return_bytes_per_slice": [128,1024],
+  "layout": "A|B|C in logical 512-byte blocks. M,N aligned to 64. K padded with +0 to 16.",
+  "completion": "last accepted C write at edge Shared"
+}

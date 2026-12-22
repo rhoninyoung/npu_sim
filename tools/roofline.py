@@ -15,12 +15,13 @@ from npu.oplab.gate import identity
 from npu.kernels import MATRIX,BINARY
 from npu.runtime import DEFAULT_LIB
 from npu.sim.replay import Profile,DEFAULT_BINARY,prepare
+from npu.tensor import MAC_PER_TILE,MMA_II,STAGES
 from npu.tile.correlate import account,check_identity
 
 PROFILE=Profile()
 SUITE=ROOT/"runs/qualification"
 OPERATORS=ROOT/"runs/operators"
-PEAK=dict(TDMA=256, LSU=512, VMAT=131072, VP=512, SFU=128, RED=256, PERM=256)
+PEAK=dict(TDMA=256, LSU=512, VMAT=16*2*MAC_PER_TILE//MMA_II, VP=512, SFU=128, RED=256, PERM=256)
 
 
 def read(p):
@@ -88,7 +89,10 @@ def services(cores,paths,sim):
             op=ops[pc][1]
             if op[6]!="FE":
                 busy[op[6]]+=op[8]
-            busy["VLM"]+=op[9]+op[10]
+            if op[6]=="VMAT":
+                busy["VMAT_INPUT"]+=1  # One dedicated two-operand read per issue.
+            else:
+                busy["VLM"]+=op[9]+op[10]
         reported=Counter(core["service"])
         require(busy["ISSUE"]==core["instructions"] and busy["VLM"]==reported["VLM_R"]+reported["VLM_W"],
                 "front/VLM accounting")
@@ -150,14 +154,16 @@ def row(folder,x):
     return result
 
 
-def rtl_rows():
+def rtl_rows(suite=SUITE):
     rows=[]
-    cases=read(SUITE/"correlation/summary.json")["rows"]
+    cases=read(suite/"correlation/summary.json")["rows"]
     for entry in cases:
         if entry["cores"]!=16:
             continue
-        path=SUITE/entry["case"]
+        path=suite/entry["case"]
         x=read(path/"summary.json")
+        require(entry.get("latency")==STAGES and entry.get("matrix_writes",0)*MAC_PER_TILE==x["fma"]
+                and "matrix_sha256" in x,"need current TensorCore RTL and correlation traces")
         check_identity(path,x)
         require(x["cycles"]==entry["cycles"] and x["status"]=="PASS" and sha(path/"issue.csv")==entry["trace_sha256"],
                 "RTL evidence")
@@ -178,18 +184,18 @@ def rtl_rows():
         m,n,k=shape
         useful=2*m*n*k
         require(x["fma"]==m*n*((k+15)//16*16),"K padding")
-        serial=a["issue"]+a["loads"]+a["stores"]+a["matrix"]
-        # Use independent peak limits on the three non-overlapped stages first.
+        serial=a["issue"]+a["loads"]+a["stores"]
+        # Independent resource bounds. Matrix execution can overlap LSU.
         # 32 read edges per cold 512-byte block, 16 for a write. Count K padding
         # only in the executed-work indicator, never in useful mathematical FLOPs.
-        arithmetic=useful/8192
+        arithmetic=useful/PEAK["VMAT"]
         cold_read=2*(m*k+n*k)/(16*16)
         cold_write=2*m*n/(16*32)
         service=max(arithmetic,cold_read,cold_write)
-        require(service<=serial<=x["cycles"],"blocking limits")
+        require(service<=serial<=x["cycles"],"array limits")
         rows.append(dict(case=case,dtype=x["dtype"],m=m,n=n,k=k,rtl_edges=x["cycles"],
-                        useful_flops_per_edge=useful/x["cycles"],array_peak=8192,
-                        useful_pct=100*useful/x["cycles"]/8192,padded_pct=100*2*x["fma"]/x["cycles"]/8192,
+                        useful_flops_per_edge=useful/x["cycles"],array_peak=PEAK["VMAT"],
+                        useful_pct=100*useful/x["cycles"]/PEAK["VMAT"],padded_pct=100*2*x["fma"]/x["cycles"]/PEAK["VMAT"],
                         ideal_flops_per_edge=useful/service,ideal_pct=100*service/x["cycles"],
                         compulsory_read=cold_read,compulsory_write=cold_write,compute=arithmetic,
                         critical_fixed=serial,critical_fixed_pct=100*serial/x["cycles"],**a))
@@ -209,6 +215,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence",type=Path)
     parser.add_argument("destination",type=Path)
+    parser.add_argument("--suite",type=Path,default=SUITE,help="current RTL qualification with correlation")
     args=parser.parse_args()
     rows=[]
     for sub in ("main","wide"):
@@ -227,7 +234,7 @@ def main():
         pair[r["dtype"]]=(r["program"],r["cycles"])
     require(len(mirrors)==105 and all(p["fp16"]==p["bf16"] for p in mirrors.values()),"dtype results differ")
     require(len({r["name"] for r in rows})==37,"operator coverage")
-    rtl=rtl_rows()
+    rtl=rtl_rows(args.suite)
     require(len(rtl)==12,"missing concurrent RTL evidence")
     dest=args.destination
     dest.mkdir(parents=True)
@@ -236,7 +243,7 @@ def main():
     write_json(dest/"profile.json",dict(status="PASS",measurement="UNMEASURED",grade="HYBRID_ESTIMATE",
                model=asdict(PROFILE),peak=PEAK,rows=rows,rtl=rtl,
                sources={("meshsim" if p==DEFAULT_BINARY else str(p.relative_to(ROOT))):sha(p) for p in (Path(__file__).resolve(),
-                   ROOT/"tools/op_replay.py",ROOT/"npu/sim/replay.py",ROOT/"npu/kernels.py",
+                   ROOT/"tools/op_replay.py",ROOT/"npu/sim/replay.py",ROOT/"npu/tensor.py",ROOT/"npu/kernels.py",
                    OPERATORS/"release-2/catalog.json",ISA_FILE,DEFAULT_LIB,DEFAULT_BINARY)}))
     print(len(rows),"model rows,",len(rtl),"RTL rows")
 

@@ -20,9 +20,9 @@
 <div class="scroll"><table id="price"><thead><tr><th>实现</th><th>启动</th><th>DMA 字节</th><th>Shared 字节</th><th>回放</th><th>含开销</th></tr></thead><tbody id="variants"></tbody></table></div>
 <p id="decision"></p></section>
 <section style="margin-top:16px"><div class="row"><h2>04　同一 128³ 数据，两种执行约束</h2>
-<select id="basis" aria-label="选择排序依据"><option value="rtl">按阻塞 RTL 排序</option><option value="model">按联合模型排序</option></select></div>
-<p class="muted">每列在自己的时间单位内比较。探索模型允许执行重叠，阻塞式 RTL 在访存和计算期间暂停取指。两者均运行 16×16×16。</p>
-<div class="scroll"><table><thead><tr><th>程序</th><th>DMA 字节</th><th>联合模型抽象周期</th><th>16 核 RTL 边沿</th><th>关键核</th><th>读等待</th><th>写等待</th><th>其他间隔</th></tr></thead><tbody id="physical"></tbody></table></div>
+<select id="basis" aria-label="选择排序依据"><option value="rtl">按流水 RTL 排序</option><option value="model">按联合模型排序</option></select></div>
+<p class="muted">每列在自己的时间单位内比较。两者均使用 16 级 TensorCore，独立矩阵块可逐拍发射。并发 RTL 在本地访存期间暂停取指。</p>
+<div class="scroll"><table><thead><tr><th>程序</th><th>DMA 字节</th><th>联合模型抽象周期</th><th>16 核 RTL 边沿</th><th>关键核</th><th>读等待</th><th>写等待</th><th>矩阵等待</th><th>其他间隔</th></tr></thead><tbody id="physical"></tbody></table></div>
 <p id="tie"></p><p class="muted">等待与间隔均取 RTL 关键核，其他间隔含无法拆分的访存和 WAIT。各列不跨模型相加。</p>
 <div class="row"><h2>关键核的执行时间分配</h2><select id="plan" aria-label="选择 128³ 程序"></select></div>
 <div id="edgeCost"></div><p id="holdout" class="muted"></p></section>
@@ -34,7 +34,7 @@ const D=/*DATA*/;
 const by=id=>document.getElementById(id);
 const f=n=>n.toLocaleString("en-US");
 const labels={square128:"128³ GEMM",prefill:"Prefill",decode:"Decode",swiglu:"SwiGLU",softmax:"Softmax",layer:"LayerNorm",rms:"RMSNorm",transpose:"转置",vector:"向量加",gelu:"GELU"};
-const hw={reference:"参考配置",serial_k:"MMA 间隔和延迟 16 拍",k4:"MMA 间隔 4 拍",tdma16:"TDMA 间隔 16 拍",local128:"LSU 128 B/拍",direct32:"DF 32 B/拍",stripe8:"按低三位分片",sfu32:"SFU 32 路",vp64:"VP 64 路",vlm1:"VLM 每线程 1 字",supply:"LSU 128 B + TDMA 16 拍",supply_serial_k:"上一项 + MMA 间隔和延迟 16 拍"};
+const hw={reference:"参考配置",local64:"LSU 64 B/拍",vlm2:"VLM 每线程 2 字",tdma16:"TDMA 间隔 16 拍",local128:"LSU 128 B/拍",direct32:"DF 32 B/拍",stripe8:"按低三位分片",sfu32:"SFU 32 路",vp64:"VP 64 路",vlm1:"VLM 每线程 1 字",supply:"LSU 128 B + TDMA 16 拍",supply_direct:"上一项 + DF 32 B/拍"};
 const factors={serial:"串行",scheduled:"调度",fused:"通用融合",attention:"分数融合"};
 const scenarios=[...new Set(D.sensitivity.map(x=>x.case))];
 by("hardware").innerHTML=scenarios.map(k=>'<option value="'+k+'">'+labels[k]+'</option>').join('');
@@ -60,23 +60,23 @@ function graph(){
  by("h").textContent=h;
  const rows=Object.entries(g.variants).map(([k,v])=>({k,...v,total:v.linked_cycles+v.launches*h})).sort((a,b)=>a.total-b.total||a.dma_bytes-b.dma_bytes);
  by("variants").innerHTML=rows.map((r,i)=>'<tr class="'+(i?'':'chosen')+'"><td>'+factors[r.k]+'</td><td>'+r.launches+'</td><td>'+f(r.dma_bytes)+'</td><td>'+f(r.shared)+'</td><td>'+f(r.linked_cycles)+'</td><td>'+f(r.total)+'</td></tr>').join('');
- by("decision").textContent='当前假设下选择'+factors[rows[0].k]+'。'+(g.case.startsWith('decode')?'单次开销为 11 时两种融合周期相同，按流量较少者优先。':'结果仅适用于本次输入形状和指定配置。');
+ by("decision").textContent='当前假设下选择'+factors[rows[0].k]+'。'+'总周期相同时按 DMA 字节数排序。';
 }
 by("hardware").onchange=prices;by("cost").oninput=graph;by("model").onchange=graph;
 function physical(){
  const field=by("basis").value;
- const names={"grid":"网格分核","trial-00":"单块串行","trial-10":"列优先","trial-11":"蛇形","second":"蛇形 · 3 token","third":"提前写回"};
+ const names={"grid":"网格分核","trial-00":"单块串行","trial-10":"列优先","trial-11":"蛇形","second":"常规调度搜索","third":"含提前写回的搜索"};
  const rows=D.schedules.slice().sort((a,b)=>a[field]-b[field]);
  const best=rows.filter(r=>r[field]===rows[0][field]);
  by("plan").innerHTML=rows.map(r=>'<option value="'+r.key+'">'+names[r.key]+'</option>').join('');
  by("plan").value=rows[0].key;
  edgeCost();
- by("physical").innerHTML=rows.map(r=>'<tr class="'+(r[field]===rows[0][field]?'chosen':'')+'"><td>'+names[r.key]+'</td><td>'+f(r.traffic)+'</td><td>'+f(r.model)+'</td><td>'+f(r.rtl)+'</td><td>C'+r.critical.core+'</td><td>'+f(r.critical.wait_load)+'</td><td>'+f(r.critical.wait_store)+'</td><td>'+f(r.critical.memory+r.critical.ambiguous)+'</td></tr>').join('');
+ by("physical").innerHTML=rows.map(r=>'<tr class="'+(r[field]===rows[0][field]?'chosen':'')+'"><td>'+names[r.key]+'</td><td>'+f(r.traffic)+'</td><td>'+f(r.model)+'</td><td>'+f(r.rtl)+'</td><td>C'+r.critical.core+'</td><td>'+f(r.critical.wait_load)+'</td><td>'+f(r.critical.wait_store)+'</td><td>'+f(r.critical.matrix)+'</td><td>'+f(r.critical.memory+r.critical.ambiguous)+'</td></tr>').join('');
  by("tie").textContent='当前口径下最少的为 '+best.map(r=>names[r.key]).join(' 和 ')+'。没有换算为实际器件时延。';
 }
 function edgeCost(){
  const r=D.schedules.find(x=>x.key===by('plan').value),c=r.critical;
- const parts={"发射":c.issue,"本地读":c.loads,"矩阵执行":c.matrix,"本地写":c.stores,"读等待":c.wait_load,"写等待":c.wait_store,"其他间隔":c.memory+c.ambiguous};
+ const parts={"发射":c.issue,"本地读":c.loads,"矩阵等待":c.matrix,"本地写":c.stores,"读等待":c.wait_load,"写等待":c.wait_store,"其他间隔":c.memory+c.ambiguous};
  by('edgeCost').innerHTML=Object.entries(parts).map(([key,value])=>'<div class="metric"><span>'+key+'</span><div class="bar"><i style="width:'+100*value/r.rtl+'%"></i></div><b>'+f(value)+'</b></div>').join('');
 }
 const V=D.validation;

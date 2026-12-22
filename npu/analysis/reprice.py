@@ -10,8 +10,8 @@ from npu.tune import summarize
 
 OPTIONS={
     "reference":{},
-    "serial_k":{"mma_interval":16,"acc_latency":16},
-    "k4":{"mma_interval":4},
+    "local64":{"local_width":64},
+    "vlm2":{"vlm_words":2},
     "tdma16":{"tdma_interval":16},
     "local128":{"local_width":128},
     "direct32":{"df_width":32},
@@ -20,7 +20,7 @@ OPTIONS={
     "vp64":{"vp_lanes":64},
     "vlm1":{"vlm_words":1},
     "supply":{"local_width":128,"tdma_interval":16},
-    "supply_serial_k":{"local_width":128,"tdma_interval":16,"mma_interval":16,"acc_latency":16},
+    "supply_direct":{"local_width":128,"tdma_interval":16,"df_width":32},
 }
 
 
@@ -35,7 +35,7 @@ def main(out,mesh):
         image_size=(trial/"input.bin").stat().st_size
         control=json.loads((trial/"sim/summary.json").read_bytes())
         for key,options in OPTIONS.items():
-            if case not in ("square128","prefill","decode") and key in ("serial_k","k4","supply_serial_k"):
+            if case not in ("square128","prefill","decode") and key in ("local64","vlm2","supply_direct"):
                 continue
             if case in ("square128","prefill","decode") and key=="sfu32":
                 continue
