@@ -1,6 +1,6 @@
 # 单核 3D TensorCore 与发射控制
 
-[npu_compute.sv](npu_compute.sv) 实例化 [npu_core_ctrl](../rtl/npu_core_ctrl.sv) 和 [npu_fp_tile](../float/npu_fp_tile.sv)。单核支持 TDMA_LD、TDMA_ST、WAIT、LDS、MMA.Z、MMA、STS、LOOP、EXIT。遇到其他指令，即使基础译码器能识别，也会置 fault 并禁止提交。向量通路的独立验证见[集成测试](../integration/README.md)。
+[npu_compute.sv](npu_compute.sv) 实例化 [npu_core_ctrl](../rtl/npu_core_ctrl.sv) 和 [npu_fp_tile](../float/npu_fp_tile.sv)。单核支持 TDMA_LD、TDMA_ST、WAIT、LDS、MMA.Z、MMA、STS、LOOP、EXIT。[原生 16 核顶层](npu_isa_array.sv)还启用 MMA.PANEL，要求 PC0 全核一致并独占到 EXIT。遇到其他指令，即使基础译码器能识别，也会置 fault 并禁止提交。向量通路的独立验证见[集成测试](../integration/README.md)。
 
 ## 顶层接入
 
@@ -20,6 +20,8 @@
 | 其余已支持命令 | 状态、循环和 DMA token 由核控制器维护 | 命令本身接受后 |
 
 16 个 VLM 槽共 16 KiB，8 个 ACC 槽共 8 KiB。每槽有 16×16 个 FP32 值。每拍最多读取两块完整 VLM，经 FP16 或 BF16 舍入进入流水。结果可与同拍读取同一 ACC 的 MMA 或 STS 直接旁路。
+
+原生 MMA.PANEL 复用同一条流水。周期为 16 时直接反馈，扩展面板时共用第一路 VLM 读口和 LDS 写口，同址先读旧值。活动槽、回写和暂停协议见[面板规格](../../docs/gemm-panels.zh-CN.md)。
 
 每一级保存有效位、精度、目的槽、操作数和部分和。发射后第 16 拍写回。固定顺序的 `MMA.Z` 可在老写尚未提交时定义同一槽。除可旁路的尾级外，全部在途目的槽共同构成 pending 掩码，因此老写回不会提前放行对新值的读取。EXIT 在最后一次有效写回边沿或更晚提交。
 

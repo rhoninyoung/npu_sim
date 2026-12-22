@@ -43,7 +43,7 @@ ISA 与微架构草案
 
 直接调用 `generate(task)` 或默认 `compile_export(ep, dest)`。对满足布局和容量条件的单次纯 GEMM，16 核 ROM 均生成 `MMA.PANEL M,N,K` 和 `EXIT`。两条指令使用普通取指、译码和退出逻辑，无须传入单独的集群命令。其他算子、形状和显式串行对照沿用逐指令路径。
 
-运行 `make isa-gemm` 复核[通用 ISA 的矩阵执行](docs/native-gemm.zh-CN.md)。每核新增 16 KiB 数据缓存，8 片 Shared 各读 128 B/拍、各写 2×256 B/拍。FP16、BF16 的 512³ 和 1024³ 分别达到全片峰值的 97.71% 和 99.71%，包含边缘写回和 EXIT。输入按面板布局驻留，重排与 DDR 另计。[旧 D8 试验](docs/panel-gemm.zh-CN.md)保留为端口和缓存对照。
+运行 `make isa-gemm` 复核[自适应面板、写回带宽和局部时序](docs/gemm-panels.zh-CN.md)。默认配置下，320³ 从 1,298 拍降至 557 拍，128³ 从 152 拍降至 150 拍。每核新增 16 KiB 数据缓存，8 片 Shared 各读 128 B/拍、各写 2×256 B/拍。FP16、BF16 的 512³ 和 1024³ 分别达到全片峰值的 97.71% 和 99.71%，包含边缘写回和 EXIT。输入按面板布局驻留，重排与 DDR 另计。回归也覆盖全片 2 KiB/拍的窄版。指令接入过程见[首版原生 GEMM](docs/native-gemm.zh-CN.md)。[旧 D8 试验](docs/panel-gemm.zh-CN.md)保留为端口和缓存对照。
 
 ## 先跑一块矩阵
 
