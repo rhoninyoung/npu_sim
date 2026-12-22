@@ -24,7 +24,10 @@ from .isa import collective
 from .timing import predict
 
 CASES_NATIVE = dict(CASES, wrap=(512,512,32), fringe=(448,320,113), single=(64,64,1),
-                    asymmetric=(128,576,128), fallback=(32,32,32))
+                    asymmetric=(128,576,128), cartesian=(256,256,128),
+                    burst=(640,384,32), reverse=(384,320,47), skinny5=(320,256,49),
+                    partial5=(576,320,33), last_group=(1024,1024,16),
+                    stripe=(256,384,32), fallback=(32,32,32))
 
 
 def prepare(out,name,dt):
@@ -52,6 +55,19 @@ def prepare(out,name,dt):
     golden=(out/"cmodel/shared.bin").read_bytes()
     require(golden==(out/"host/k000.out").read_bytes(),"CLI vs host")
     verdict=judge(read_tensor(golden,task.output,dt),reference(task,xs))
+    if name=="cartesian":
+        # This workload requests all four A_i B_j products. Compare each
+        # quadrant bitwise with a separate 128^3 invocation.
+        small=standalone("mm",[(128,128),(128,128)])
+        ref=read_tensor(golden,task.output,dt)
+        for i,a in enumerate(xs[0].chunk(2,dim=0)):
+            for j,b in enumerate(xs[1].chunk(2,dim=1)):
+                image=make_image(small,(a.contiguous(),b.contiguous()),dt)
+                separate=Device().launch(generate(small),image,dt)
+                got=read_tensor(separate,small.output,dt)
+                require(torch.equal(got.view(torch.int16),
+                                    ref[i*128:i*128+128,j*128:j*128+128].view(torch.int16)),
+                        "Cartesian product differs from separate launch")
     # Independent original scalar ROM for small cases. Large cases are
     # checked against the legacy archive separately when it is supplied.
     if m*n*k<=384**3:
@@ -68,8 +84,9 @@ def prepare(out,name,dt):
     return rom,task.blocks
 
 
-def verify(exe,out,rom,blocks,dt,pause):
-    dest=out/("stalled" if pause else "rtl")
+def verify(exe,out,rom,blocks,dt,pause,return_bytes=256):
+    primary=return_bytes==256
+    dest=out/(("stalled" if pause else "rtl")+("" if primary else "-half"))
     dest.mkdir()
     ticks=int(subprocess.check_output([exe,out/"aot/k000/program",out/"input.bin",
                                        dest,dt,str(pause)],text=True))
@@ -77,14 +94,14 @@ def verify(exe,out,rom,blocks,dt,pause):
             f"{out} RTL image")
     native=collective(rom)
     if native:
-        info,rows=predict(rom,blocks,pause,True)
+        info,rows=predict(rom,blocks,pause,True,return_bytes=return_bytes)
         match(dest/"trace.csv",rows)
-        if not pause:
+        if primary and not pause:
             match(out/"prediction/panel.csv",rows)
         timeline=[(t,z,pc) for pc,t in enumerate((0,info["cycles"]-1)) for z in range(16)]
     else:
         info=dict(cycles=ticks)
-    if not pause:
+    if primary and not pause:
         dispatched,clock=simulate(rom,16,blocks)
         reference=[(t,z,pc) for t,z,_,pc,_ in dispatched]
         require(clock["cycles"]==ticks,"clock-step mismatch")
@@ -102,7 +119,7 @@ def verify(exe,out,rom,blocks,dt,pause):
         inflight=full=0
         with (dest/"trace.csv").open() as f:
             for r in csv.DictReader(f):
-                if int(r["step"]):
+                if int(r["step"]) and not int(r["blocked"]):
                     inflight+=(int(r["slot"])>=0)-(int(r["retire"])==65535)
                     full+=inflight==16
         require(inflight==0 and full==info["full_pipeline"],"peak window")
@@ -111,14 +128,19 @@ def verify(exe,out,rom,blocks,dt,pause):
     return dict(case=out.name,**info)
 
 
-def cancellation(root,exe,dt):
+def cancellation(root,exe,dt,split=False):
     # Across three K blocks, (4096 + 1) - 4096 is exactly 1 in FP32.
     # Narrowing the partial sum before the last block would produce zero.
-    task=standalone("mm",[(64,48),(48,64)])
-    a=torch.zeros((64,48),dtype=DTYPES[dt])
-    b=torch.ones((48,64),dtype=DTYPES[dt])
+    # (2^24 + 1) - 2^24 rounds to zero in order. Reducing even and
+    # odd K16 blocks independently would instead produce one.
+    n,k=(128,128) if split else (320,48)
+    task=standalone("mm",[(n,k),(k,n)])
+    a=torch.zeros((n,k),dtype=DTYPES[dt])
+    b=torch.ones((k,n),dtype=DTYPES[dt])
     a[:,0],a[:,16],a[:,32]=4096,1,-4096
-    out=root/f"cancel-{dt}"
+    if split:
+        b[0,:]=b[32,:]=4096
+    out=root/(f"order-{dt}" if split else f"cancel-{dt}")
     out.mkdir()
     rom=generate(task)
     emit_programs(rom,out/"aot/k000/program")
@@ -126,7 +148,7 @@ def cancellation(root,exe,dt):
     subprocess.run([BUILD/"npu-sim",dt,out/"aot/k000/program",out/"input.bin",
                     out/"cmodel"],check=True)
     result=(out/"cmodel/shared.bin").read_bytes()
-    require(bool((read_tensor(result,task.output,dt)==1).all()),"feedback rounding")
+    require(bool((read_tensor(result,task.output,dt)==int(not split)).all()),"feedback rounding")
     return verify(exe,out,rom,task.blocks,dt,5)
 
 
@@ -166,7 +188,9 @@ def main(root,archive=None):
     before=fingerprint()
     subprocess.run(["bash","npu/panel/build_isa.sh",root/"obj"],check=True)
     exe=root/"obj/Vnpu_isa_array"
-    cases,stress,paired=[],[],0
+    subprocess.run(["bash","npu/panel/build_isa.sh",root/"obj-half","1"],check=True)
+    half=root/"obj-half/Vnpu_isa_array"
+    cases,stress,narrow,paired=[],[],[],0
     with ThreadPoolExecutor(3) as pool:
         for name in CASES_NATIVE:
             for dt in ("fp16","bf16"):
@@ -178,28 +202,37 @@ def main(root,archive=None):
                             sha(old/"compact/result.bin")==sha(out/"cmodel/shared.bin"), "old image")
                     paired+=1
                 cases.append(pool.submit(verify,exe,out,rom,blocks,dt,0))
-                if name in ("tail","square256","odd","single","fringe","wrap","store_bound"):
+                if collective(rom):
+                    narrow.append(pool.submit(verify,half,out,rom,blocks,dt,0,128))
+                if name in ("tail","square256","odd","single","fringe","wrap","store_bound","burst","reverse"):
                     stress.append(pool.submit(verify,exe,out,rom,blocks,dt,7))
-                for job in cases+stress:
+                    stress.append(pool.submit(verify,half,out,rom,blocks,dt,7,128))
+                for job in cases+stress+narrow:
                     if job.done():
                         job.result()
         results=[job.result() for job in cases]
         pauses=[job.result() for job in stress]
-    exact=[cancellation(root,exe,dt) for dt in ("fp16","bf16")]
+        alternatives=[job.result() for job in narrow]
+    exact=[cancellation(root,exe,dt,split) for dt in ("fp16","bf16") for split in (False,True)]
     rejected=negative(root,exe)
     require(before==fingerprint(),"source changed during test")
     for a,b in zip(results[::2],results[1::2]):
         require(a["cycles"]==b["cycles"],"dtype schedule")
         if a["case"].startswith(("square512-","square1024-")):
             require(a["useful_pct"]>=95 and a["full_pipeline"]==a["issues"]-15,"peak regression")
-    with (root/"profile.csv").open("w",newline="") as f:
-        writer=csv.DictWriter(f,fieldnames=list(results[0]))
-        writer.writeheader()
-        writer.writerows(results)
+    for normal,thin in zip((r for r in results if "edge" in r),alternatives,strict=True):
+        require(normal["case"]==thin["case"] and normal["cycles"]<=thin["cycles"] and
+                normal["backpressure"]==0 and normal["issues"]==thin["issues"],"return sweep")
+    for name,profile in (("profile.csv",results),("half.csv",alternatives)):
+        with (root/name).open("w",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=list(profile[0]))
+            writer.writeheader()
+            writer.writerows(profile)
     summary=dict(status="PASS",abi=ABI,rom_cases=len(results),collectives=sum("edge" in x for x in results),
                  rejected=rejected,reset_pause=len(pauses),cancellation=len(exact),paired=paired,
-                 rtl_clocks=sum(x["cycles"] for x in results+pauses+exact),profile=sha(root/"profile.csv"))
-    write_json(root/"summary.json",dict(**summary,sources=before,rtl=sha(exe)))
+                 narrow=len(alternatives),rtl_clocks=sum(x["cycles"] for x in results+pauses+exact+alternatives),
+                 profile=sha(root/"profile.csv"),half_profile=sha(root/"half.csv"))
+    write_json(root/"summary.json",dict(**summary,sources=before,rtl=sha(exe),half_rtl=sha(half)))
     print(root/"summary.json",summary)
 
 

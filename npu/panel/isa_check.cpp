@@ -30,6 +30,9 @@ int main(int argc,char** argv) try {
     string prog=argv[1],out=argv[3];
     int pause=stoi(argv[5]);
     Top d;
+    constexpr int beat_bytes=sizeof(d.dout[0]);
+    static_assert(beat_bytes==128 || beat_bytes==256);
+    constexpr int beats=beat_bytes/128;
     d.bf16=string(argv[4])=="bf16";
     vector<uint64_t> rom[16];
     memset(d.words.data(),0,36);
@@ -76,7 +79,7 @@ int main(int argc,char** argv) try {
         }
         block-=b;
         int r=block/(4*x),c=block%(4*x),p=r%4+4*((c%4)>=2);
-        return 8192*p+(p<4?y:x)*q+2*((r/4)*x+c/4)+int(c%4==1||c%4==2);
+        return 8192*p+8190-2*((r/4)*x+c/4)+int(c%4==1||c%4==2);
     };
     vector<int> logical(65536,-1);
     for(int b=0;b<size/512;++b) {
@@ -92,7 +95,7 @@ int main(int argc,char** argv) try {
         reset(d);d.enable=1;
     }
     ofstream log(out+"/trace.csv"),issue(out+"/issue.csv");
-    log<<"cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue\n";
+    log<<"cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue,blocked\n";
     issue<<"cycle,core,pc,word\n";
     vector<int> seen(size/128);
     int t=0, seq=0, results=0;
@@ -108,6 +111,7 @@ int main(int argc,char** argv) try {
         }
         check(!d.fault,"fault at "+to_string(t));
         if(d.done)break;
+        if(d.blocked) check(d.step && !d.rd && !d.retire && !d.issue && !d.store && d.occupancy==16,"pressure");
         if(!d.step) check(!d.issue&&!d.retire&&!d.store&&!d.rd&&!d.wr&&!d.issued,"stall");
         for(int z=0;z<16;++z) if(d.issued>>z&1) {
             int pc=d.pc[z/2]>>(16*(z%2))&65535;
@@ -129,21 +133,27 @@ int main(int argc,char** argv) try {
                 memcpy(&mem[(p*32768+idx(d.write_index.data(),p))*128],d.write_data.data()+32*p,128);
         }
         check(mask==0||mask==15||mask==240||mask==255,"partial read");
+        // The low 15 regions can use 1RW macros. In the last region
+        // tile parity selects one of two independent 1R1W stripes.
+        unsigned bank_mask=0;
         for(int z=0;z<16;++z) if(d.wr>>z&1){
             int p=z/4+4*(z%4>=2),a=d.wa[z],b=logical.at(p*8192+a/4);
-            int u=a/4-(p<4?y:x)*q;
-            check(u>=0 && u<2*y*x && b>=4*(x+y)*q && !(a&1) &&
-                  (u&1)==int(z%4==1 || z%4==2),"C bank");
-            int off=(u/2)*4+a%4;
+            int group=(8191-a/4)/2,bank=a/4%2;
+            unsigned port=1u<<(2*p+bank);
+            check(a/4>=7680 && group<y*x && b>=4*(x+y)*q && a%beats==0 &&
+                  bank==int(z%4==1 || z%4==2) && !(port&bank_mask),"C bank");
+            bank_mask|=port;
+            if(mask>>p&1) check(idx(d.read_index.data(),p)/4!=a/4,"Shared RW collision");
+            int off=group*4+a%4;
             if(addr<0) addr=off;
             check(off==addr,"C skew");
-            for(int h=0;h<2;++h)check(!seen.at(b*4+a%4+h)++,"duplicate write");
-            memcpy(&mem[(p*32768+a)*128],d.dout[z].data(),256);
-            results+=2;
+            for(int h=0;h<beats;++h)check(!seen.at(b*4+a%4+h)++,"duplicate write");
+            memcpy(&mem[(p*32768+a)*128],d.dout[z].data(),beat_bytes);
+            results+=beats;
         }
         log<<t<<','<<+d.step<<','<<reads[0]<<','<<reads[1]<<','<<(d.issue?int(d.slot):-1)
            <<','<<(d.issue&&d.zero_seed)<<','<<d.retire<<','<<(d.store?int(d.dest):-1)
-           <<','<<d.wr<<','<<addr<<','<<d.occupancy<<'\n';
+           <<','<<d.wr<<','<<addr<<','<<d.occupancy<<','<<+d.blocked<<'\n';
         edge(d);
         for(int p=0;p<8;++p) if(mask>>p&1)
             memcpy(d.read_data.data()+32*p,&mem[src[p]],128);

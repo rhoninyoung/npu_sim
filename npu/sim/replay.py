@@ -367,7 +367,7 @@ def replay(program, out, mesh_binary=DEFAULT_BINARY, profile=Profile(), pause=Fa
         info,rows = predict(programs,shared_blocks,trace=True)
         out = Path(out)
         out.mkdir(parents=True,exist_ok=False)
-        wire.write_csv(out/"panel.csv","cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue",rows)
+        wire.write_csv(out/"panel.csv","cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue,blocked",rows)
         with (out/"trace.csv").open("w",newline="") as f:
             writer=csv.writer(f,lineterminator="\n")
             writer.writerow(("core","seq","pc","word"))

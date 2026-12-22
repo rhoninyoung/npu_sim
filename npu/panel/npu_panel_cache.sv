@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// One 128-byte bank per tile quarter. Eight rows per bank (two pages).
+// One 128-byte bank per tile quarter. Eight rows per bank (circular tile slots).
 // Shallow 1R1W register files, explicitly asynchronous reads. Same-slot
 // overlap on a valid consumer is prohibited by the panel scheduler.
 module npu_panel_cache #(parameter integer W=1024) (

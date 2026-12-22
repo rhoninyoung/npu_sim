@@ -20,6 +20,8 @@ module npu_array #(
     output wire [7:0][1023:0] write_data,
     output wire [7:0] we,
     input wire panel,step,inject,clear_sum,
+    input wire ring_read,ring_write,
+    input wire [3:0] ring_addr,
     input wire [4095:0] panel_a[0:CORES-1],panel_b[0:CORES-1],
     input wire [8191:0] partial_in[0:CORES-1],
     output wire [8191:0] partial_out[0:CORES-1],
@@ -55,7 +57,7 @@ module npu_array #(
             assign ack_accept[t]=1;
             npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS),.COLLECTIVE(COLLECTIVE)) tile(
                 .clk,.rst_n,.enable(enable && (!panel || COLLECTIVE)),.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
-                .panel,.step,.inject,.clear_sum,.panel_a(panel_a[C]),.panel_b(panel_b[C]),
+                .panel,.step,.inject,.clear_sum,.ring_read,.ring_write,.ring_addr,.panel_a(panel_a[C]),.panel_b(panel_b[C]),
                 .partial_in(partial_in[C]),.partial_out(partial_out[C]),
                 .packed_out(packed_out[C]),.retired(retired[C]),
                 .pc(pc[C]),.seq(seq[C]),.issue(issue[C]),.halted(halted[C]),.decoded(decoded[C]),

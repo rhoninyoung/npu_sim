@@ -13,6 +13,8 @@ module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64, par
     input wire rx_valid,output wire rx_ready,input wire [1056:0] rx_packet,
     input wire ack_valid,input wire [29:0] ack_packet,
     input wire panel,step,inject,clear_sum,
+    input wire ring_read,ring_write,
+    input wire [3:0] ring_addr,
     input wire [4095:0] panel_a,panel_b,
     input wire [8191:0] partial_in,
     output wire [8191:0] partial_out,
@@ -30,7 +32,7 @@ module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64, par
     assign spm_fire=valid & ready;
     npu_compute #(.COLLECTIVE(COLLECTIVE)) compute(.clk,.rst_n,.enable,.bf16,.words,.shared_blocks,.imem_word,.pc,
         .halted,.fault(compute_fault),.issue,.decoded,.seq,.dma_done(done),
-        .panel,.step,.inject,.clear_sum,.panel_a,.panel_b,.partial_in,.partial_out,.packed_out,.retired,
+        .panel,.step,.inject,.clear_sum,.ring_read,.ring_write,.ring_addr,.panel_a,.panel_b,.partial_in,.partial_out,.packed_out,.retired,
         .mem_valid(valid[0]),.mem_store(store[0]),.mem_addr(addr[0]),.mem_wdata(wdata[0]),
         .mem_ready(ready[0]),.mem_rdata(rdata[0]));
     npu_local #(.BLOCKS(BLOCKS)) local_spm(.clk,.rst_n,.valid,.store,.addr,.wdata,.ready,.rdata,

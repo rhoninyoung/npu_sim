@@ -1,8 +1,11 @@
 `timescale 1ns/1ps
 // General 16-core matrix top. Fetch only from the 16 ordinary ROMs.
 // Shared reads have the same eight 128 B data ports in both schedules.
-// C uses two 256 B write banks at each slice. XY stores remain 128 B.
-module npu_isa_array (
+// Width is a synthesis choice, independent of ISA and program contents.
+module npu_isa_array #(
+    parameter bit HALF_RETURN=0,
+    localparam integer OUT_BITS=HALF_RETURN ? 1024:2048
+) (
     input wire clk, rst_n, enable, bf16, step,
     input wire [16:0] shared_blocks,
     input wire [15:0][16:0] words,input wire [15:0][63:0] insn,
@@ -11,8 +14,8 @@ module npu_isa_array (
     output wire [7:0][14:0] read_index,write_index,
     output wire [7:0][1023:0] write_data,output wire [7:0] we,
     output wire [7:0] rd,output wire [15:0] wr,
-    output wire [14:0] wa[0:15],output wire [2047:0] dout[0:15],
-    output wire busy,fault,done,
+    output wire [14:0] wa[0:15],output wire [OUT_BITS-1:0] dout[0:15],
+    output wire busy,fault,done,blocked,
     output wire issue,zero_seed,store,output wire [15:0] retire,
     output wire [7:0] slot,dest,output wire [15:0] occupancy
 );
@@ -41,17 +44,38 @@ module npu_isa_array (
     wire launch=request && legal && step;
     // All cores accept D8 at PC0. The existing issue/PC logic holds
     // the subsequent EXIT until every issued result reaches the edge.
-    // Only the internal scheduler sees the 4x4 geometry. Software leaves
-    // bits 55:48 clear and supplies the precision once for the launch.
-    wire [63:0] schedule={8'hd8,3'd4,3'd4,1'b0,bf16,word[47:0]};
+    // Minimize unused slots per axis. Prefer a shorter feedback path on
+    // ties. A 6x6 burst exceeds both VLM and FIFO space, so keep its
+    // column side at 4 or 5. Q=1 retains the paced 4x4 return schedule.
+    // Y*X<=256 bounds each dimension. Precompute both comparisons at
+    // elaboration so launch has no integer division on its critical path.
+    // Address zero represents length 256, which needs no padding at 4.
+    function automatic [255:0] preferred(input logic six);
+        integer pad4,pad5,pad6;
+        begin
+            for(integer d=0;d<256;d=d+1) begin
+                pad4=((d+3)/4)*4;
+                pad5=((d+4)/5)*5;
+                pad6=((d+5)/6)*6;
+                preferred[d]=six ? pad6<pad4 && pad6<pad5 : pad5<pad4;
+            end
+        end
+    endfunction
+    localparam [255:0] FIVE=preferred(0), SIX=preferred(1);
+    // Q=2 and a single four-group stripe are output limited. Starting
+    // the first return at D=16 can beat a larger, denser panel.
+    wire fixed_panel=q==1 || (q==2 && (y==4 || x==4));
+    wire [2:0] rows=fixed_panel ? 3'd4:SIX[y[7:0]] ? 3'd6:FIVE[y[7:0]] ? 3'd5:3'd4;
+    wire [2:0] cols=fixed_panel ? 3'd4:(rows!=6 && SIX[x[7:0]]) ? 3'd6:FIVE[x[7:0]] ? 3'd5:3'd4;
+    wire [63:0] schedule={8'hd8,rows,cols,1'b0,bf16,word[47:0]};
     wire rejected,failed,unused_published;
     wire run=enable && !bad && (!request || step);
-    panel_array #(.COMPACT(1),.NATIVE(1)) machine(
+    panel_array #(.COMPACT(1),.NATIVE(1),.HALF_RETURN(HALF_RETURN)) machine(
         .clk,.reset(!rst_n),.fire(step),.start(launch),.cmd(schedule),
         .legacy(run),.legacy_bf(bf16),.words,.shared_blocks,.insn,.pc,.issued,
         .legacy_done(done),.read_index(xy),.write_index,.read_data,.write_data,.we,
         .rd,.ra,.din,.wr,.wa,.dout,.busy,.reject(rejected),.fault(failed),
-        .done(unused_published),.issue,.zero_seed,.store,.retire,.slot,.dest,.occupancy);
+        .done(unused_published),.blocked,.issue,.zero_seed,.store,.retire,.slot,.dest,.occupancy);
     assign fault=bad || failed || rejected || (launch && !(&issued)) ||
                  (busy && (|issued || |we || !enable));
 endmodule

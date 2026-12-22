@@ -16,6 +16,8 @@ module npu_compute #(parameter bit COLLECTIVE=0) (
     input wire mem_ready,
     input wire [255:0] mem_rdata,
     input wire panel,step,inject,clear_sum,
+    input wire ring_read,ring_write,
+    input wire [3:0] ring_addr,
     input wire [4095:0] panel_a,panel_b,
     input wire [8191:0] partial_in,
     output wire [8191:0] partial_out,
@@ -77,6 +79,17 @@ module npu_compute #(parameter bit COLLECTIVE=0) (
     wire unused_ready;
     // Panel mode owns the same 16 stages exclusively. The ordinary
     // controller is disabled and no architectural ACC slot is modified.
+    // PC0 collective owns the otherwise idle VLM until EXIT. Share its
+    // first read port and the LOAD write port. The step samples the old
+    // FP32 tile before replacing it, including on a ring wrap.
+    wire use_ring=COLLECTIVE && panel && ring_read;
+    wire [8191:0] first=vlm[use_ring ? ring_addr:va];
+    wire load_last=run && !fault && state==LOAD && mem_ready && beat==15;
+    wire save_partial=use_ring && ring_write && step && result_valid;
+    always @(posedge clk) begin
+        if (save_partial || load_last)
+            vlm[save_partial ? ring_addr:dst]<=save_partial ? result:{load_row,load_rows};
+    end
     assign partial_out=result;
     assign retired=result_valid;
     npu_fp_tile matrix(
@@ -84,8 +97,8 @@ module npu_compute #(parameter bit COLLECTIVE=0) (
         .advance(!panel || step),.packed16(panel),
         .in_valid(panel ? inject : issue && (op==32 || op==33)),.in_ready(unused_ready),
         .in_bf16(bf16),.in_zero(panel ? clear_sum : op==32),.in_dst(panel ? 3'd0 : vd[2:0]),
-        .in_a(panel ? {4096'd0,panel_a} : vlm[va]),.in_b(panel ? {4096'd0,panel_b} : vlm[vb]),
-        .in_acc(panel ? partial_in : seed),
+        .in_a(panel ? {4096'd0,panel_a} : first),.in_b(panel ? {4096'd0,panel_b} : vlm[vb]),
+        .in_acc(panel ? (use_ring ? first:partial_in) : seed),
         .out_valid(result_valid),.out_ready(1'b1),.out_bf16(result_bf16),
         .out_acc(result),.out_store(packed_out),.out_dst(wb_dst),.pending
     );
@@ -118,7 +131,6 @@ module npu_compute #(parameter bit COLLECTIVE=0) (
             end
             LOAD: if (mem_valid && mem_ready) begin
                 if (beat==15) begin
-                    vlm[dst]<={load_row,load_rows};
                     state<=IDLE;
                 end else begin
                     load_rows<={load_row,load_rows[7679:512]};

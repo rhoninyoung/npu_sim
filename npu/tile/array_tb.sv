@@ -25,6 +25,7 @@ module array_tb #(parameter integer CORES=16);
     end
     npu_array #(.CORES(CORES)) dut(
         .panel(1'b0),.step(1'b1),.inject(1'b0),.clear_sum(1'b0),
+        .ring_read(1'b0),.ring_write(1'b0),.ring_addr(4'd0),
         .panel_a(no_operand),.panel_b(no_operand),.partial_in(no_seed),
         .clk,.rst_n,.enable,.bf16(bf[0]),.shared_blocks(blocks[16:0]),.words,.insn,
         .pc,.seq,.issue,.halted,.conflict,.spm_fire,.decoded,.read_index(rd),.write_index(wr),

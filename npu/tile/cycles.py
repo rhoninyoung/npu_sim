@@ -252,7 +252,7 @@ def write(program,blocks,count,out):
         _,events=predict(programs,blocks,trace=True)
         with (out/"panel.csv").open("w",newline="") as f:
             writer=csv.writer(f)
-            writer.writerow("cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue".split(","))
+            writer.writerow("cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue,blocked".split(","))
             writer.writerows(events)
     # Predict the retired tag and every valid bit solely from program timing.
     with (out/"matrix.csv").open("w",newline="") as f:
