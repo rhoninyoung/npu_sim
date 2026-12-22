@@ -1,6 +1,9 @@
 """Timing of the fixed M16 N16 K16 matrix datapath (clock edges, no frequency)."""
 
-STAGES = 16
+K_TILE = 16
+PRODUCT_LATENCY = 9
+ACCUMULATE_LATENCY = 7
+STAGES = PRODUCT_LATENCY + K_TILE * ACCUMULATE_LATENCY
 MMA_II = 1
-MAC_PER_TILE = 16 * 16 * STAGES
+MAC_PER_TILE = 16 * 16 * K_TILE
 ACC_SLOTS = 8

@@ -14,11 +14,21 @@ from npu.panel.isa import collective
 from npu.panel.timing import calendar, geometry, predict
 from npu.runtime import Device
 from npu.sim.replay import estimate
+from npu.tensor import STAGES, K_TILE, MAC_PER_TILE
 from npu.tile.aot import Gemm
 from npu.tile.cycles import simulate
 
 
 class Native(unittest.TestCase):
+    def test_sta_uses_matrix_cuts(self):
+        from npu.experiments.fma_sta import lane,verify_cuts
+        model=lane(feedback=True,shared_enable=True)
+        self.assertEqual(len(verify_cuts(model)["operations"]),15)
+        with self.assertRaisesRegex(ValueError,"width drift"):
+            verify_cuts(model.replace("[73:0] c1","[72:0] c1"))
+        with self.assertRaisesRegex(ValueError,"timing probe"):
+            verify_cuts(model.replace("ce[11]) c3","ce[12]) c3"))
+
     def test_abi(self):
         self.assertEqual((ABI,len(OPS)),("npu.v0.3",29))
         rom=assemble("MMA.PANEL 320, 384, 97\nEXIT")
@@ -70,45 +80,56 @@ class Native(unittest.TestCase):
             for x in range(1,256//y+1):
                 r,c,d=geometry(y,x,3)
                 shapes.add((r,c))
-                self.assertEqual(d,r*c)
-                self.assertLessEqual(d-16,14)
-                self.assertLessEqual((1+(y-1)//r)*(1+(x-1)//c)*d,
+                self.assertTrue(0<=d-STAGES<=7)
+                self.assertLessEqual(r*c,30)
+                self.assertLessEqual((1+(y-1)//r)*(1+(x-1)//c)*r*c,
                                      ((y+3)//4)*((x+3)//4)*16)
                 self.assertEqual(geometry(y,x,1),(4,4,32))
-                entries=calendar(y,x,r,c,d)
+                entries=calendar(y,x,r,c,r*c)
                 self.assertEqual(len(entries),min(y,r)*min(x,c))
                 self.assertEqual(len({t for t,_,_ in entries}),len(entries))
         self.assertEqual(len(shapes),8)
 
-    def test_short_k_vs_fixed(self):
-        # Replay final-K arrival and drain without any arithmetic. At Q=2
-        # a denser panel can lose because it starts publishing too late.
-        def finish(y,x,q,r,c,d,order):
-            free=phase=0
-            for i in range(0,y,r):
-                for j in range(0,x,c):
-                    phase+=q*d
-                    for offset,u,v in order:
-                        if i+u<y and j+v<x:
-                            free=max(free,phase-d+offset+16+1)+2
-            return free+3
+    def test_interleaved_windows(self):
+        # Exercise direct, 4-slot and 7-slot forwarding plus a final fragment.
+        self.assertEqual((K_TILE,MAC_PER_TILE,STAGES),(16,4096,121))
+        for m,n,q,groups,delay in ((640,960,3,125,4),(1024,1024,3,128,7),
+                                   (512,512,2,64,0),(320,320,3,25,0)):
+            rom=[[encode("MMA.PANEL",m,n,16*q),encode("EXIT")] for _ in range(16)]
+            info,rows=predict(rom,pause=5,trace=True)
+            advances=[r for r in rows if r[1] and not r[-1]]
+            self.assertEqual(info["vlm_feedback"],delay)
+            self.assertEqual(info["period"],STAGES+delay)
+            issues=[(t,r[4]) for t,r in enumerate(advances) if r[4]>=0]
+            self.assertEqual(len(issues),m*n*q//4096)
+            self.assertEqual(len(set(g for _,g in issues[:groups])),groups)
+            self.assertEqual(issues[groups][1],issues[0][1])
+            times={}
+            for t,g in issues:
+                if g in times:
+                    self.assertEqual(t-times[g],STAGES+delay)
+                times[g]=t
+                self.assertEqual(advances[t+STAGES][6],65535)
+            self.assertEqual(sorted(times),list(range(m*n//4096)))
 
-        for q in (1,2,3):
-            period=32 if q==1 else 16
-            original=calendar(4,4,4,4,period)
-            for y in range(1,257):
-                for x in range(1,256//y+1):
-                    r,c,d=geometry(y,x,q)
-                    self.assertLessEqual(finish(y,x,q,r,c,d,calendar(y,x,r,c,d)),
-                                         finish(y,x,q,4,4,period,original),(y,x,q))
+    def test_short_k(self):
+        # One K tile has no feedback. It retains paced writes even though
+        # its return tag now crosses the entire retimed datapath.
+        for y,x in ((1,1),(4,5),(6,6),(16,16),(1,256)):
+            rom=[[encode("MMA.PANEL",y*64,x*64,1),encode("EXIT")] for _ in range(16)]
+            info,rows=predict(rom,trace=True)
+            self.assertEqual((info["period"],info["vlm_feedback"],info["backpressure"]),(32,0,0))
+            self.assertEqual([r[4] for r in rows if r[4]>=0],
+                             [r[7] for r in rows if r[7]>=0])
+            self.assertEqual(sum(bool(r[8]) for r in rows),2*y*x)
 
     def test_latency_and_feedback(self):
-        for size,cycles,depth,full in ((128,150,0,0),(320,557,9,485),(512,2096,0,2033)):
+        for size,cycles,pressure,full in ((128,990,0,0),(320,2486,0,0),
+                                          (512,4016,34,0),(1024,16747,196,16264)):
             rom=generate(standalone("mm",[(size,size)]*2))
             info,rows=predict(rom,trace=True)
-            self.assertEqual((info["cycles"],info["vlm_feedback"],info["full_pipeline"]),
-                             (cycles,depth,full))
-            self.assertEqual(info["backpressure"],0)
+            self.assertEqual((info["cycles"],info["backpressure"],info["full_pipeline"]),
+                             (cycles,pressure,full))
             self.assertEqual([r[0] for r in rows if r[4]==0],
                              [(10 if size==128 else 12)+i*info["period"]
                               for i in range(size//16)])
@@ -116,8 +137,8 @@ class Native(unittest.TestCase):
     def test_narrow_pressure(self):
         rom=generate(standalone("mm",[(640,32),(32,384)]))
         info,rows=predict(rom,trace=True,return_bytes=128)
-        self.assertEqual((info["max_queue"],info["backpressure"],info["cycles"]),(16,88,302))
-        self.assertEqual(sum(row[-1] for row in rows),88)
+        self.assertEqual((info["max_queue"],info["backpressure"],info["cycles"]),(16,118,498))
+        self.assertEqual(sum(row[-1] for row in rows),118)
         for row in rows:
             if row[-1]:
                 self.assertEqual(row[2:8],(-1,-1,-1,0,0,-1))

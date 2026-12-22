@@ -88,7 +88,7 @@ def run(exe, d, panel, candidates, ordinary=None, pause=0):
     ticks = result.pop("ordinary")
     if ordinary:
         rom, blocks = ordinary
-        trace, info = simulate(rom, 16, blocks)
+        trace, info = simulate(rom, 16, blocks, descriptor_reference=True)
         match(out/"ordinary.csv", ((t,z,pc) for t,z,_,pc,_ in trace))
         require(info["cycles"] == ticks and sha(out/"ordinary.bin") == sha(out/"golden.bin"),
                 f"{out} ordinary ROM mismatch")

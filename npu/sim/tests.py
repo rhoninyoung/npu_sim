@@ -109,9 +109,9 @@ class Timing(unittest.TestCase):
         info,t,_=self.run_case(p)
         matrix=[r for r in t if r["engine"]=="VMAT"]
         first=int(matrix[0]["issue"])
-        self.assertEqual([int(r["issue"])-first for r in matrix], [*range(32),47,63])
-        self.assertEqual(int(t[-2]["issue"]), first+79)
-        self.assertTrue(all(int(r["end"])-int(r["issue"])==16 for r in matrix))
+        self.assertEqual([int(r["issue"])-first for r in matrix], [*range(32),152,273])
+        self.assertEqual(int(t[-2]["issue"]), first+394)
+        self.assertTrue(all(int(r["end"])-int(r["issue"])==121 for r in matrix))
         self.assertEqual(info["per_core"][0]["service"]["VMAT_VLM_READS"],68)
         with self.assertRaises(ValueError):
             timing.Profile(mma_interval=16)

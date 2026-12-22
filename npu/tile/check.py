@@ -16,7 +16,7 @@ from npu.fabric.cluster import physical,parse_hex
 from npu.isa import ROOT,decode,emit_programs,expand,load_programs,require,sha,write_json
 from npu.kernels import standalone,generate,Plan
 from npu.runtime import Device
-from npu.tensor import STAGES, MMA_II, MAC_PER_TILE
+from npu.tensor import K_TILE, MMA_II, MAC_PER_TILE
 from npu.machine import verify
 
 RTL=[NPU/"float/npu_fp.sv",NPU/"float/npu_fp_tile.sv",NPU/"rtl/npu_decode.sv",
@@ -31,9 +31,17 @@ def invoke(command,out,log,timeout=600):
     return result
 
 
-def compile_top(out,count,lint=True):
+def compile_top(out,count,lint=True,*,compiled=False):
     if lint:
         invoke(["verilator","--lint-only","-Wall","--top-module","npu_array",f"-GCORES={count}",*RTL],out,"lint.log")
+    if compiled:
+        # The peak test exercises millions of registered FMA operations.
+        # Compile exactly the same SV harness, including the passive FP32 taps.
+        obj=out/"obj"
+        invoke(["verilator","--binary","--timing","--unroll-count","1","-j","2",
+                "--Mdir",obj,"--top-module","array_tb",f"-GCORES={count}",
+                *RTL,HERE/"array_tb.sv"],out,"build.log")
+        return obj/"Varray_tb"
     binary=out/"array.vvp"
     invoke(["iverilog","-g2012","-s","array_tb","-P",f"array_tb.CORES={count}",
             "-o",binary,*RTL,HERE/"array_tb.sv"],out,"build.log")
@@ -75,7 +83,8 @@ def run(out,binary,cores,dtype,prog,image,oracle):
     init=image+b"\xbc"*(512*512-len(image))
     order=sorted(range(512),key=physical)
     (out/"shared.hex").write_text("".join(init[k:k+128][::-1].hex()+"\n" for b in order for k in range(b*512,b*512+512,128)))
-    log=invoke(["vvp",binary,f"+BLOCKS={blocks}",f"+BF={int(dtype=='bf16')}"],out,"sim.log",timeout=900)
+    runner=["vvp",binary] if binary.suffix==".vvp" else [binary]
+    log=invoke([*runner,f"+BLOCKS={blocks}",f"+BF={int(dtype=='bf16')}"],out,"sim.log",timeout=1800)
     match=re.search(r"ARRAY_PASS (.*)",log)
     require(match,log[-1200:])
     result={k:int(v) for k,v in re.findall(r"(\w+)=(\d+)",match[1])}
@@ -121,7 +130,7 @@ def main(args):
         reports.append(run(out/"square128",binary,cores,"fp16",load_programs(trial/"program"),
                            (trial/"input.bin").read_bytes(),(trial/"cmodel/shared.bin").read_bytes()))
     write_json(out/"summary.json",dict(status="PASS",scope="RTL GEMM path, synchronous clock, simulation memories",
-               local_block_capacity=64,shared_block_capacity=512,k_parallel=STAGES,mma_ii=MMA_II,cores=cores,
+               local_block_capacity=64,shared_block_capacity=512,k_parallel=K_TILE,mma_ii=MMA_II,cores=cores,
                lint_this_instance=(cores==1),rtl_sha256={f.name:sha(f) for f in RTL+[HERE/"array_tb.sv"]},cases=reports))
 
 

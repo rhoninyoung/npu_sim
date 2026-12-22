@@ -13,6 +13,13 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent.parent
+if __package__:
+    from ..tensor import STAGES
+else:
+    import sys
+    sys.path.insert(0,str(ROOT))
+    from npu.tensor import STAGES
+
 PKG = SRC / "npu_fp.sv"
 TILE = SRC / "npu_fp_tile.sv"
 
@@ -116,7 +123,7 @@ def samples(oracle):
 
 def stimulus(directory, batch, stress=True):
     """Reference queue advances atomically unless the occupied tail is blocked."""
-    pipe = [None]*16
+    pipe = [None]*STAGES
     cycles = completed = 0
     with (directory / "tile.txt").open("w") as f:
         def cycle(item=None, reset=False, ready=True):
@@ -135,7 +142,7 @@ def stimulus(directory, batch, stress=True):
                   int(can_accept), int(publish), *expected, file=f)
             cycles += 1
             if reset:
-                pipe = [None]*16
+                pipe = [None]*STAGES
             elif can_accept:
                 completed += int(publish)
                 pipe = pipe[1:] + [entering]
@@ -146,7 +153,7 @@ def stimulus(directory, batch, stress=True):
             if stress and idx in (5,8):
                 cycle()
             accepted=cycle(tile)
-            assert accepted
+            assert accepted or tile is None
         if stress:
             while pipe[0] is None:
                 cycle()
@@ -158,7 +165,7 @@ def stimulus(directory, batch, stress=True):
             cycle()
         if stress:
             # Flush a full, stalled pipe. No cancelled result may escape.
-            for i in range(16):
+            for i in range(STAGES):
                 cycle(batch[i%len(batch)])
             cycle(ready=False)
             cycle(reset=True,ready=False)
@@ -166,13 +173,13 @@ def stimulus(directory, batch, stress=True):
             while any(pipe):
                 cycle()
         cycle()
-    assert completed == len(batch)+2*int(stress)
+    assert completed == sum(t is not None for t in batch)+2*int(stress)
     return cycles, completed
 
 
 def tile_check(directory, batch, stress=True, feedback=False):
     if feedback and stress:
-        raise ValueError("feedback requires a continuous stream of K tiles")
+        raise ValueError("feedback requires deterministic issue spacing")
     directory.mkdir(exist_ok=True)
     cycles, outputs = stimulus(directory, batch, stress)
     compile_sim(directory, "tile_tb", [PKG, TILE, SRC / "tile_tb.sv"],
@@ -182,12 +189,12 @@ def tile_check(directory, batch, stress=True, feedback=False):
         trace = list(csv.DictReader(f))
     seen = [int(r["cycle"]) for r in trace if r["out_valid"] == r["out_ready"] == "1"]
     assert len(seen)==outputs and len(trace)==cycles
-    assert seen[:3] == ([22,23,24] if stress else [17,18,19])
+    assert seen[:3] == [STAGES+i+(5 if stress else 0) for i in (1,2,3)]
     stalls = sum(r["out_valid"]=="1" and r["out_ready"]=="0" for r in trace)
     if stress:
         assert stalls >= 5
     else:
-        assert seen == list(range(17,17+outputs))
+        assert seen == [STAGES+1+i for i,t in enumerate(batch) if t is not None]
     return {"k_parallel":16, "fma_instances":4096, "edges":cycles,
             "outputs":outputs, "fp32_and_store_lanes_checked":outputs*256,
             "out_stall_cycles":stalls, "first_three_result_edges":seen[:3],

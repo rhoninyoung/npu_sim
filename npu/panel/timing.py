@@ -14,10 +14,16 @@ def geometry(y,x,q):
     if q==1:
         return 4,4,32
     if q==2 and 4 in (y,x):
-        return 4,4,16
-    r=best(y,6)
-    c=best(x,min(6,30//r))
-    return r,c,r*c
+        r=c=4
+    else:
+        r=best(y,6)
+        c=best(x,min(6,30//r))
+    # Round up only if another whole panel can exploit the VLM ring.
+    count=r*c
+    period=STAGES
+    if y*x>STAGES//count*count and count in (16,25):
+        period=(STAGES+count-1)//count*count
+    return r,c,period
 
 
 def calendar(y,x,r,c,period):
@@ -49,26 +55,30 @@ def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
     _, (m,n,k) = decode(programs[0][0])
     y,x,q = dimensions(m,n,k)
     r,c,period = geometry(y,x,q)
-    order = calendar(y,x,r,c,period)
+    span = r*c if q>1 else period
+    order = calendar(y,x,r,c,span)
+    windows = period//span
     require(q==1 or 0<=period-STAGES<=16,"VLM feedback capacity")
     ra,rb,issues,stores,returns = {},{},{},{},{}
     progress = [0]*(x*y)
     delta = Counter()
     t = 0
-    for row in range(0,y,r):
-        for col in range(0,x,c):
-            for h in range(q):
+    panels = [(row,col) for row in range(0,y,r) for col in range(0,x,c)]
+    for base in range(0,len(panels),windows):
+        for h in range(q):
+            for panel,(row,col) in enumerate(panels[base:base+windows]):
+                t0=t+span*panel
                 for j in range(4*min(y-row,r)):
-                    ra[t+j] = ((row+j//4)*q+h)*4+j%4
+                    ra[t0+j] = ((row+j//4)*q+h)*4+j%4
                 for j in range(4*min(x-col,c)):
-                    rb[t+j] = (h*x+col)*4+j
+                    rb[t0+j] = (h*x+col)*4+j
                 for offset,i,j in order:
                     # Keep the original slot on a partial panel so the
                     # next K step sees the same group on the bypass edge.
                     if row+i>=y or col+j>=x:
                         continue
                     group = (row+i)*x+col+j
-                    tick = t+offset
+                    tick = t0+offset
                     require(progress[group]==h, "K sequence")
                     require(tick not in issues and (h==0 or issues[tick-period][0]==group),
                             "feedback identity")
@@ -78,7 +88,7 @@ def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
                         continue
                     arrival = tick+STAGES
                     stores[arrival] = group
-                t += period
+            t += period
     require(progress == [q]*(x*y), "coverage")
     # Independent service calendar in enabled clocks. Entry j cannot
     # be recycled until its last beat has left the FIFO. A full queue
@@ -135,7 +145,8 @@ def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
     reads = 4*(len(ra)+len(rb))
     writes = 64*x*y
     result = dict(cycles=wall+1, edge=wall, local=local, drain=wall-local, stalls=stalls,
-                  panel_rows=r, panel_cols=c, period=period, vlm_feedback=period-STAGES if q>1 else 0,
+                  panel_rows=r, panel_cols=c, panels_per_window=windows, tile_latency=STAGES,
+                  period=period, vlm_feedback=period-STAGES if q>1 else 0,
                   return_bytes=return_bytes, backpressure=len(blocked),
                   max_queue=high, full_pipeline=full, longest_issue=longest,
                   issues=len(issues), read_beats=reads, write_beats=writes,

@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
-// In-order NPU core with a 16-stage, II=1 matrix pipe. External NI consumes accepted DMA commands.
+// In-order NPU core with a 16-slice, II=1 matrix pipe. External NI consumes accepted DMA commands.
 // The memory port addresses one 32 B row of a 16 x 16 16-bit tile per handshake.
-module npu_compute #(parameter bit COLLECTIVE=0) (
+module npu_compute #(parameter bit COLLECTIVE=0, REFERENCE=0) (
     input wire clk,rst_n,enable,
     input wire [16:0] words,shared_blocks,
     input wire [63:0] imem_word,
@@ -77,7 +77,7 @@ module npu_compute #(parameter bit COLLECTIVE=0) (
     end
 
     wire unused_ready;
-    // Panel mode owns the same 16 stages exclusively. The ordinary
+    // Panel mode owns the same 16 K slices exclusively. The ordinary
     // controller is disabled and no architectural ACC slot is modified.
     // PC0 collective owns the otherwise idle VLM until EXIT. Share its
     // first read port and the LOAD write port. The step samples the old
@@ -92,7 +92,7 @@ module npu_compute #(parameter bit COLLECTIVE=0) (
     end
     assign partial_out=result;
     assign retired=result_valid;
-    npu_fp_tile matrix(
+    npu_fp_tile #(.REFERENCE(REFERENCE)) matrix(
         .clk,.rst_n(rst_n && (panel || (run && !failed))),
         .advance(!panel || step),.packed16(panel),
         .in_valid(panel ? inject : issue && (op==32 || op==33)),.in_ready(unused_ready),

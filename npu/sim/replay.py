@@ -59,7 +59,7 @@ class Profile:
         require(min(self.vp_lanes, self.sfu_lanes, self.mma_interval, self.acc_latency) > 0,
                 "invalid execution profile")
         require((self.acc_latency,self.mma_interval)==(tensor.STAGES,tensor.MMA_II),
-                "TensorCore requires 16 stages and II=1")
+                f"TensorCore requires {tensor.STAGES} stages and II={tensor.MMA_II}")
 
     @property
     def conversion(self):

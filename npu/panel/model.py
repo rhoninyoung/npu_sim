@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ..isa import decode, expand, require
 from ..kernels import standalone
-from ..tensor import MAC_PER_TILE, STAGES
+from ..tensor import MAC_PER_TILE, K_TILE as STAGES  # historical descriptor, one clock per K
 
 SPEC = json.loads((Path(__file__).parents[1]/"spec/panel.json").read_bytes())
 PEAK = 16*MAC_PER_TILE

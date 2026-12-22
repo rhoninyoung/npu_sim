@@ -34,9 +34,9 @@ def peak(dtype):
             p.extend([encode("TDMA_LD",0,i,block),encode("WAIT",0),encode("LDS",i,i)])
         # Read the last LDS destination immediately. Both models must wait
         # for all eight operands before the first matrix can issue.
-        for j in range(48):
-            p.append(encode("MMA.Z",j%8,j//8,7-j%8))
-        # Each reader must see the newest of six outstanding/recent writes.
+        for j in range(160):
+            p.append(encode("MMA.Z",j%8,(j//8)%8,7-j%8))
+        # Each reader must see the newest of twenty outstanding/recent writes.
         p.extend(encode("MMA",j,6,j) for j in range(8))
         p.extend([encode("LOOP",3,1),encode("MMA",7,7,1)])
         for j in reversed(range(8)):
@@ -104,7 +104,7 @@ def check_matrix_timing(case, issued):
         require(tick+offset==edge and int(a['end'])+offset==edge+STAGES,
                 f"analytical matrix timing mismatch core={c} seq={a['seq']}")
         compared+=1
-    require(compared==16*(48+8+3),"missing compute-only region")
+    require(compared==16*(160+8+3),"missing compute-only region")
     return compared
 
 
@@ -142,11 +142,11 @@ def validate(case, prediction, cores, is_peak):
             "nonconstant matrix latency")
     if is_peak:
         aligned=check_matrix_timing(case, issued)
-        require(min(map(longest,starts))>=48 and min(map(longest,retire))>=48 and shared_run>=16,
+        require(min(map(longest,starts))>=160 and min(map(longest,retire))>=160 and shared_run>=16,
                 "missing simultaneous II=1 window")
         for src in starts:
             # Last Z of the burst, the last dependent MMA, then three loop iterations.
-            require(src[55:59]==[src[47]+n*STAGES for n in range(1,5)],"same-slot recurrence")
+            require(src[167:171]==[src[159]+n*STAGES for n in range(1,5)],"same-slot recurrence")
     return dict(analytical_compute_only_writes=aligned,writebacks=len(gold),checked_fp32=len(gold)*256,
                 consecutive_issues_per_core=list(map(longest,starts)),
                 consecutive_results_per_core=list(map(longest,retire)),
@@ -180,7 +180,7 @@ def main(out,baseline=None):
     for cores in (1,16):
         root=out/f'array{cores}'
         root.mkdir()
-        binary=check.compile_top(root,cores,lint=(cores==1))
+        binary=check.compile_top(root,cores,lint=(cores==1),compiled=(cores==16))
         if baseline:
             fixtures=list(archived(baseline,cores))
         else:
@@ -215,7 +215,7 @@ def main(out,baseline=None):
                       check.HERE/'correlate.py',check.HERE/'check.py',check.NPU/'tensor.py',
                       check.NPU/'sim/replay.py',check.NPU/'spec/isa.json',
                       *sorted((check.NPU/'cmodel').glob('*.*'))]
-    result=dict(status='PASS',scope='general ISA TensorCore + LSU + Mesh / Icarus, no physical timing',
+    result=dict(status='PASS',scope='general ISA TensorCore + LSU + Mesh / Icarus (1 core), Verilator (16 cores), no physical timing',
                 stages=STAGES,ii=MMA_II,peak_mac_per_core_cycle=MAC_PER_TILE//MMA_II,
                 compared_issues=sum(r['issued'] for r in cases),
                 compared_writebacks=sum(r['writebacks'] for r in cases),

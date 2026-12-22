@@ -3,7 +3,7 @@
 // per-core command streams. Stores/loads are visible at the accepting edge of
 // WAIT. Synthetic scheduling below is deliberately independent of CModel.
 module system_tb #(
-    parameter integer BLOCKS=1
+    parameter integer BLOCKS=1, LAT=121
 );
     import npu_fp::*;
     reg clk,rst_n,enable,imem_valid,sink_ready;
@@ -59,7 +59,7 @@ module system_tb #(
     reg [3:0] store,live;
     reg [4095:0] raw;
     reg [8191:0] value,src;
-    integer origin[0:15];
+    integer origin[0:LAT-1];
     integer step,i,j,c,t,core_tick,limit;
     integer issued,outputs,launches,dmas,beats,in_bubbles,out_stalls,waits,acc_stalls;
     integer op,d,a,b,l,s;
@@ -216,11 +216,11 @@ module system_tb #(
                         $fatal(1,"tile output invalid");
                     acc[out_dst]=out_acc; outputs=outputs+1;
                     $fdisplay(mma,"%0d,%0d,%0d,%0d,%08h,%04h",
-                              c,origin[15],core_tick,out_dst,out_acc[31:0],out_store[15:0]);
+                              c,origin[LAT-1],core_tick,out_dst,out_acc[31:0],out_store[15:0]);
                 end
                 if (issue_valid && sink_ready) execute;
                 if (in_ready) begin
-                    for (j=15;j>0;j=j-1) origin[j]=origin[j-1];
+                    for (j=LAT-1;j>0;j=j-1) origin[j]=origin[j-1];
                     origin[0]=seq;
                     if (in_valid) beats=beats+1;
                 end

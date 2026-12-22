@@ -4,7 +4,7 @@
 module npu_array #(
     parameter integer CORES=16,
     parameter integer LOCAL_BLOCKS=64,
-    parameter bit COLLECTIVE=0
+    parameter bit COLLECTIVE=0, REFERENCE=0
 ) (
     input wire clk,rst_n,enable,bf16,
     input wire [16:0] shared_blocks,
@@ -55,7 +55,7 @@ module npu_array #(
             assign ai[t]=0;
             assign read_accept[t]=0;
             assign ack_accept[t]=1;
-            npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS),.COLLECTIVE(COLLECTIVE)) tile(
+            npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS),.COLLECTIVE(COLLECTIVE),.REFERENCE(REFERENCE)) tile(
                 .clk,.rst_n,.enable(enable && (!panel || COLLECTIVE)),.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
                 .panel,.step,.inject,.clear_sum,.ring_read,.ring_write,.ring_addr,.panel_a(panel_a[C]),.panel_b(panel_b[C]),
                 .partial_in(partial_in[C]),.partial_out(partial_out[C]),

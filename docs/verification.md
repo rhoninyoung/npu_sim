@@ -22,15 +22,15 @@ for dtype in ("fp16", "bf16"):
 PY
 ```
 
-先将独立整数点积与 C-Model 对照，再用同一组矩阵程序和输入核对 RTL 的 Shared 镜像。最后一步从程序独立预测发射时刻，与 `array/<精度>/issue.csv` 逐条比较。当前 FP16、BF16 样例各发射 288 条指令，均为 379 拍。周期只描述当前并发矩阵子系统。
+先将独立整数点积与 C-Model 对照，再用同一组矩阵程序和输入核对 RTL 的 Shared 镜像。最后一步从程序独立预测发射时刻，与 `array/<精度>/issue.csv` 逐条比较。当前 FP16、BF16 样例各发射 288 条指令，均为 536 拍。周期只描述当前并发矩阵子系统。
 
 ### 通用矩阵流水验收
 
-运行 `make tensor` 可生成单核和 16 核共七组仿真，包含两种精度的满流水测试。入口为 [tensor_check.py](../npu/tile/tensor_check.py)。在输出目录中，`cmodel/matrix.csv` 保存每次矩阵操作的 256 个 FP32 码字，RTL 的 `matrix.csv` 还记录写回时刻、目的槽和各级有效位。同名的 `*-prediction/` 目录只用 ROM 和容量生成发射与写回预测。验收条件及限制见[验证记录](tensorcore-k16.zh-CN.md)。
+运行 `make tensor` 可生成单核和 16 核共七组仿真，包含两种精度的满流水测试。入口为 [tensor_check.py](../npu/tile/tensor_check.py)。在输出目录中，`cmodel/matrix.csv` 保存每次矩阵操作的 256 个 FP32 码字，RTL 的 `matrix.csv` 还记录写回时刻、目的槽和各级有效位。同名的 `*-prediction/` 目录只用 ROM 和容量生成发射与写回预测。验收条件及限制见[验证记录](fma-asap7.zh-CN.md)。
 
 ### 从通用 ROM 验证基础 GEMM
 
-运行 `make isa-gemm` 检查默认编译、加载器、C-Model、16 核 RTL 和 P-Model 使用同一份 ROM。结果和独立综合步骤见[原生 GEMM 验证](native-gemm.zh-CN.md)。`make panel` 保留用于旧描述符的对照。
+运行 `make isa-gemm` 检查默认编译、加载器、C-Model、16 核 RTL 和 P-Model 使用同一份 ROM。结果和独立综合步骤见[原生 GEMM 验证](fma-asap7.zh-CN.md)。`make panel` 保留用于旧描述符的对照。
 
 ### 旧 D8 的供数、峰值与回写
 

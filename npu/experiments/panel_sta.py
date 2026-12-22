@@ -64,7 +64,7 @@ endmodule"""
 endmodule"""
 
 
-def probe(work,sta,name,rtl,flags,corners):
+def probe(work,sta,name,rtl,flags,corners,*,abc_options=""):
     src=work/f"{name}.sv"
     src.write_text(rtl)
     net=work/f"{name}.v"
@@ -72,7 +72,7 @@ def probe(work,sta,name,rtl,flags,corners):
     script.write_text(f"""read_verilog -sv {src}
 synth -top top -noabc
 dfflibmap {flags}
-abc {flags} -constr {work}/load.constr
+abc {abc_options} {flags} -constr {work}/load.constr
 stat {flags}
 splitnets -ports
 clean -purge

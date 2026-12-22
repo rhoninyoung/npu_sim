@@ -8,9 +8,9 @@ import struct
 from pathlib import Path
 
 if __package__:
-    from .check import ROOT, TILE, PKG, SRC, fp32, tile_check
+    from .check import ROOT, TILE, PKG, SRC, STAGES, fp32, tile_check
 else:
-    from check import ROOT, TILE, PKG, SRC, fp32, tile_check
+    from check import ROOT, TILE, PKG, SRC, STAGES, fp32, tile_check
 
 
 if not __package__:
@@ -50,19 +50,19 @@ def main():
     out.mkdir(exist_ok=True, parents=True)
     summary = out / "summary.json"
     summary.write_text('{"status":"RUNNING"}\n')
-    # Interleave 16 different output tiles. At t+16 the exact FP32 tail is
+    # Interleave 64 different output tiles. At t+121 the exact FP32 tail is
     # the seed of the next panel of that same tile (standalone datapath).
     grouped = list(batches())
-    data = [grouped[base+8*slot+k] for base in range(0,len(grouped),128)
-            for k in range(8) for slot in range(16)]
-    if len(data) != 512:
+    data = [grouped[8*slot+k] if slot<64 else None
+            for k in range(8) for slot in range(STAGES)]
+    if sum(t is not None for t in data) != 512:
         raise ValueError("incomplete problem")
     stats = tile_check(out / "square128", data, stress=False, feedback=True)
     report = {
         "status":"PASS", "source":"synthetic", "seed":SEED,
         "scope":"Synthetic inputs and integer dot products on standalone NPU FP16 tile only",
         "mnk":[128,128,128], "matrix":"A @ W.T", "dtype":"fp16",
-        "fp32_accumulation":"out_acc looped back to in_acc 16 edges later",
+        "fp32_accumulation":f"out_acc looped back to in_acc {STAGES} edges later",
         "checked_final_fp16_codes":128*128, "fma_operations":128**3, "rtl":stats,
         "source_sha256":{f.name:hashlib.sha256(f.read_bytes()).hexdigest()
                          for f in [TILE,PKG,SRC/"tile_tb.sv",SRC/"check.py",Path(__file__)]},

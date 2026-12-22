@@ -19,6 +19,11 @@ module scalar_tb;
                 $fatal(1,"narrow %d bf=%b probe=%h expected=%h got=%h",i,bf,probe,narrow_expected,narrow(bf,probe));
             acc_actual = fma16(bf,a,b,c);
             if (acc_actual !== acc_expected)
+                $fatal(1,"reference FMA mismatch at %d",i);
+            acc_actual = finish_c(round_c(normalize_c(sum_clz(sum_pc(align_pc(compare_pc({
+                denormal_p(clamp_p(normalize_p(product_clz(combine(halves(products(
+                    decode_pair({bf,a,b})))))))),c})))))));
+            if (acc_actual !== acc_expected)
                 $fatal(1,"fma %d bf=%b a=%h b=%h c=%h expected=%h got=%h",i,bf,a,b,c,acc_expected,acc_actual);
             if (narrow(bf,acc_actual) !== store_expected)
                 $fatal(1,"store %d bf=%b expected=%h got=%h",i,bf,store_expected,narrow(bf,acc_actual));

@@ -1,5 +1,6 @@
 """Small independent FP16/BF16 GEMM oracle, control overlap and injection tests."""
 import argparse
+import csv
 from pathlib import Path
 import struct
 import sys
@@ -153,6 +154,9 @@ def main():
                              dtype,root/"normal",args.k_par,model,rtl)
         require(result["matrix"]==4 and result["dma"]==9,"count mismatch")
         require(result["acc_stalls"]>0,"missing matrix dependency")
+        with (root/"normal/matrix.csv").open() as stream:
+            tags=[(int(r["core"]),int(r["seq"]),int(r["acc"])) for r in csv.DictReader(stream)]
+        require(tags==[(0,j,7) for j in (9,16,17,27)],"matrix tags lost under backpressure")
         stats[dtype]={"cycles":result["cycles"], "acc_stalls":result["acc_stalls"],
                       "mismatched_output_bytes_after_injection":corruption_test(root,rtl,dtype)}
     unsupported=dest/"unsupported"

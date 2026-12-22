@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 NPU = HERE.parent
 sys.path.insert(0,str(NPU.parent))
 from npu import isa, machine
+from npu.tensor import STAGES
 from npu.rtl.check import invoke, stage, tool
 
 SOURCES = [NPU / "float" / "npu_fp.sv", NPU / "float" / "npu_fp_tile.sv",
@@ -34,8 +35,15 @@ def model_build(out):
 def rtl_build(out,blocks,parallel):
     isa.require(parallel==16, "fixed M16 N16 K16 pipeline")
     invoke([tool("iverilog"),"-g2012","-s","system_tb",f"-Psystem_tb.BLOCKS={blocks}",
+            f"-Psystem_tb.LAT={STAGES}",
             "-o","sim.vvp",*SOURCES],out,"rtl-build.log")
     return out / "sim.vvp"
+
+
+def watchdog_limit(launch,base):
+    # Worst-case chain: every MMA consumes the previous writeback.
+    return max(base*(c["dynamic"]+1)+STAGES*sum(c["ops"].get(op,0) for op in ("MMA","MMA.Z"))
+               for c in launch["cores"])
 
 
 def verify_equal(actual,expected,label):
@@ -62,7 +70,7 @@ def execute(program_dir, image, expected, dtype, dest, parallel=16, model=None, 
     launch = machine.verify(programs,blocks)
     dest.mkdir(exist_ok=True,parents=True)
     isa.require(not any(dest.iterdir()), "choose an empty output directory")
-    source = [*SOURCES,HERE/"check.py",NPU/"isa.py",NPU/"machine.py",NPU/"rtl"/"check.py",
+    source = [*SOURCES,HERE/"check.py",NPU/"isa.py",NPU/"machine.py",NPU/"tensor.py",NPU/"rtl"/"check.py",
               isa.ISA_FILE,*sorted((NPU/"cmodel").glob("*.*"))]
     hashes = {str(s.relative_to(NPU)):isa.sha(s) for s in source}
     stage(programs,dest)
@@ -78,7 +86,7 @@ def execute(program_dir, image, expected, dtype, dest, parallel=16, model=None, 
 
     if rtl is None:
         rtl = rtl_build(dest,blocks,parallel)
-    watchdog = max(c["dynamic"] for c in launch["cores"])*32+32
+    watchdog = watchdog_limit(launch,32)
     log = invoke([tool("vvp"),rtl,f"+BF={int(dtype=='bf16')}",f"+LIMIT={watchdog}"],
                  dest,"system.log")
     done = re.findall(r"^CORE_DONE core=(\d+) cycles=(\d+)$",log,re.M)

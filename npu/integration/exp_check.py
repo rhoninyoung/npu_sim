@@ -125,8 +125,9 @@ def run(program_dir,image,expected,dtype,dest,parallel,*,fixed_exp=False):
     bench=instrument(dest)
     sources=[*check.SOURCES[:-1],*extras,bench]
     invoke([tool("iverilog"),"-g2012","-DNPU_EXPERIMENTAL_EXP","-s","system_tb",f"-Psystem_tb.BLOCKS={blocks}",
+            f"-Psystem_tb.LAT={check.STAGES}",
             "-o","sim.vvp",*sources],dest,"rtl-build.log")
-    limit=64*(1+max(c["dynamic"] for c in launch["cores"]))
+    limit=check.watchdog_limit(launch,64)
     log=invoke([tool("vvp"),"sim.vvp",f"+BF={int(dtype=='bf16')}",f"+LIMIT={limit}"],dest,"system.log")
     marker=re.search(r"^SYSTEM_PASS (.+)$",log,re.M)
     require(marker and re.findall(r"^CORE_DONE core=(\d+)",log,re.M)==list(map(str,range(16))),

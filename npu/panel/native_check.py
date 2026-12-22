@@ -17,6 +17,7 @@ from ..oracle import make_image, judge, random_inputs, read_tensor, reference
 from ..runtime import BUILD, Device
 from ..oracle import DTYPES
 from ..sim.replay import estimate, replay
+from ..tensor import STAGES
 from ..tile.aot import Gemm
 from ..tile.cycles import simulate
 from .check import CASES, match, sources
@@ -27,7 +28,7 @@ CASES_NATIVE = dict(CASES, wrap=(512,512,32), fringe=(448,320,113), single=(64,6
                     asymmetric=(128,576,128), cartesian=(256,256,128),
                     burst=(640,384,32), reverse=(384,320,47), skinny5=(320,256,49),
                     partial5=(576,320,33), last_group=(1024,1024,16),
-                    stripe=(256,384,32), fallback=(32,32,32))
+                    ring5=(640,960,48), stripe=(256,384,32), fallback=(32,32,32))
 
 
 def prepare(out,name,dt):
@@ -121,7 +122,7 @@ def verify(exe,out,rom,blocks,dt,pause,return_bytes=256):
             for r in csv.DictReader(f):
                 if int(r["step"]) and not int(r["blocked"]):
                     inflight+=(int(r["slot"])>=0)-(int(r["retire"])==65535)
-                    full+=inflight==16
+                    full+=inflight==STAGES
         require(inflight==0 and full==info["full_pipeline"],"peak window")
     write_json(dest/"pass.json",info)
     print(out.name, dest.name, ticks,"PASS",flush=True)
@@ -191,7 +192,7 @@ def main(root,archive=None):
     subprocess.run(["bash","npu/panel/build_isa.sh",root/"obj-half","1"],check=True)
     half=root/"obj-half/Vnpu_isa_array"
     cases,stress,narrow,paired=[],[],[],0
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(6) as pool:
         for name in CASES_NATIVE:
             for dt in ("fp16","bf16"):
                 out=root/f"{name}-{dt}"
@@ -218,11 +219,18 @@ def main(root,archive=None):
     require(before==fingerprint(),"source changed during test")
     for a,b in zip(results[::2],results[1::2]):
         require(a["cycles"]==b["cycles"],"dtype schedule")
-        if a["case"].startswith(("square512-","square1024-")):
-            require(a["useful_pct"]>=95 and a["full_pipeline"]==a["issues"]-15,"peak regression")
+        if a["case"].startswith(("rect-","square1024-")):
+            require(a["full_pipeline"]==a["issues"]-STAGES+1,"bubbles in a full sweep")
+        if a["case"].startswith("square1024-"):
+            require(a["useful_pct"]>=95,"peak regression")
+        if a["case"].startswith("square512-"):
+            # 64 independent groups. The 32 ordered updates of one group
+            # cannot complete earlier than 32*LAT. Include the final drain.
+            require(a["longest_issue"]==64 and 32*STAGES<=a["cycles"]<=32*STAGES+160,
+                    "dependency-limited sweep")
     for normal,thin in zip((r for r in results if "edge" in r),alternatives,strict=True):
         require(normal["case"]==thin["case"] and normal["cycles"]<=thin["cycles"] and
-                normal["backpressure"]==0 and normal["issues"]==thin["issues"],"return sweep")
+                normal["backpressure"]<=thin["backpressure"] and normal["issues"]==thin["issues"],"return sweep")
     for name,profile in (("profile.csv",results),("half.csv",alternatives)):
         with (root/name).open("w",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=list(profile[0]))

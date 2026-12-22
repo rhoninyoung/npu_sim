@@ -11,7 +11,7 @@ module tile_tb #(parameter integer FEEDBACK=0);
     wire in_ready, out_valid, out_bf16;
     wire [8191:0] out_acc;
     wire [4095:0] out_store;
-    // 128³ continuous stream: the previous output feeds the next K16 tile.
+    // 128³ padded stream: the previous output feeds the next K16 tile.
     // No software-supplied accumulator value enters the DUT in that mode.
     wire [8191:0] in_acc = FEEDBACK ? out_acc : seed;
     npu_fp_tile dut(.advance(1'b1),.packed16(1'b0),.*);

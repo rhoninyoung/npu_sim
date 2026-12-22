@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from ..isa import load_programs,expand,decode,require,write_json,sha
 from ..machine import verify
-from ..tensor import STAGES, ACC_SLOTS
+from ..tensor import STAGES, K_TILE, ACC_SLOTS
 
 CORE=[7+(i//4)*6+i%4 for i in range(16)]
 SLICE=[6,12,18,24,11,17,23,29]
@@ -81,7 +81,8 @@ class Plane:
 
 
 class Core:
-    def __init__(self,node,rom):
+    def __init__(self,node,rom,latency=STAGES):
+        self.latency=latency
         self.node=node
         self.instructions=[(pc,*decode(rom[pc])) for pc in expand(rom)]
         self.pos=0
@@ -136,7 +137,7 @@ class Core:
         # this edge cannot release a wait instruction until the next edge.
         if self.local is None and self.pos<len(self.instructions):
             pc,op,args=self.instructions[self.pos]
-            # A result issued at t forwards directly at t+16. A new MMA.Z
+            # A result issued at t forwards directly at t+latency. A new MMA.Z
             # needs no seed and retires after every older writer of its slot.
             ready = (self.acc_ready[args[0]] if op in ("MMA","STS") else
                      max(self.acc_ready) if op=="EXIT" else 0)
@@ -144,7 +145,7 @@ class Core:
                 self.log.append((cycle,self.pos,pc,op))
                 self.pos+=1
                 if op in ("MMA.Z","MMA"):
-                    self.acc_ready[args[0]]=cycle+STAGES
+                    self.acc_ready[args[0]]=cycle+self.latency
                 elif op in ("LDS","STS"):
                     self.local=(op,0)
                 elif op in ("TDMA_LD","TDMA_ST"):
@@ -184,11 +185,12 @@ class Core:
                     self.queued[1][t]=Flit(write.src,write.dst,t,write.block,write.beat+1)
 
 
-def simulate(programs,count,blocks,limit=12000):
+def simulate(programs,count,blocks,limit=12000,*,descriptor_reference=False):
     from ..panel.isa import collective
     if collective(programs):
         from ..panel.timing import predict, instructions
         require(count==16, "collective requires 16 cores")
+        require(not descriptor_reference,"archived descriptor has no native collective")
         info,_ = predict(programs,blocks)
         return instructions(info["cycles"]),info
     require(1<=blocks<=512,"array target Shared capacity")
@@ -200,7 +202,9 @@ def simulate(programs,count,blocks,limit=12000):
                 require(args[1]<64,"array target local capacity")
     verify(programs,blocks)
     require(1<=count<=16 and all(len(p)==1 for p in programs[count:]),"disabled core has work")
-    cores={n:Core(n,p) for n,p in zip(CORE[:count],programs)}
+    # Only the pre-v0.3 descriptor comparison elaborates REFERENCE=1.
+    latency=K_TILE if descriptor_reference else STAGES
+    cores={n:Core(n,p,latency) for n,p in zip(CORE[:count],programs)}
     read,data,response=Plane(),Plane(),Plane()
     pending={}
     acks={}
@@ -267,7 +271,7 @@ def write(program,blocks,count,out):
                 dst=decode(programs[c][pc])[1][0]
                 edge=tick+STAGES
                 mask=sum(1<<k for k in range(STAGES) if edge-k-1 in issues[c])
-                w.writerow([edge,c,seq,dst,f"{mask:04x}"])
+                w.writerow([edge,c,seq,dst,f"{mask:0{(STAGES+3)//4}x}"])
     with (out/"predicted.csv").open("w",newline="") as f:
         w=csv.writer(f)
         w.writerow(["cycle","core","seq","pc","op"])

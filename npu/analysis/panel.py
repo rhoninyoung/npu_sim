@@ -7,7 +7,7 @@ from pathlib import Path
 from ..isa import require, sha, load_programs, write_json
 from ..oplab.gate import identity
 from ..panel.model import Panel, PEAK
-from ..tensor import STAGES
+from ..tensor import K_TILE as STAGES  # archived standalone descriptor
 
 
 def complete(arrivals, width):

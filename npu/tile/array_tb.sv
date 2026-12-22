@@ -25,7 +25,7 @@ module array_tb #(parameter integer CORES=16);
     end
     npu_array #(.CORES(CORES)) dut(
         .panel(1'b0),.step(1'b1),.inject(1'b0),.clear_sum(1'b0),
-        .ring_read(1'b0),.ring_write(1'b0),.ring_addr(4'd0),
+        .partial_out(),.packed_out(),.retired(),.ring_read(1'b0),.ring_write(1'b0),.ring_addr(4'd0),
         .panel_a(no_operand),.panel_b(no_operand),.partial_in(no_seed),
         .clk,.rst_n,.enable,.bf16(bf[0]),.shared_blocks(blocks[16:0]),.words,.insn,
         .pc,.seq,.issue,.halted,.conflict,.spm_fire,.decoded,.read_index(rd),.write_index(wr),
@@ -37,10 +37,10 @@ module array_tb #(parameter integer CORES=16);
         wire wb=dut.tiles[NODE].core.tile.compute.result_valid;
         wire [2:0] dst=dut.tiles[NODE].core.tile.compute.wb_dst;
         wire [8191:0] value=dut.tiles[NODE].core.tile.compute.result;
-        wire [15:0] stages=dut.tiles[NODE].core.tile.compute.matrix.valid;
+        wire [120:0] stages=dut.tiles[NODE].core.tile.compute.matrix.valid;
         always @(posedge clk) if (rst_n && enable && wb) begin
             if (done || ^{dst,value,stages}===1'bx) $fatal(1,"invalid or late writeback");
-            $fdisplay(mfd,"%0d,%0d,%0d,%04h,%02048h",cycles,i,dst,stages,value);
+            $fdisplay(mfd,"%0d,%0d,%0d,%031h,%02048h",cycles,i,dst,stages,value);
         end
         assign words[i]=size[i];
         assign insn[i]=rom[i*256+pc[i]];
@@ -60,7 +60,7 @@ module array_tb #(parameter integer CORES=16);
         $readmemh("sizes.hex",size);
         $readmemh("shared.hex",shared);
         mfd=$fopen("matrix.csv","w");
-        if (!mfd) $fatal(1,"cannot create matrix.csv");
+        if (mfd==0) $fatal(1,"cannot create matrix.csv");
         $fdisplay(mfd,"cycle,core,acc,stages,fp32");
         fd=$fopen("issue.csv","w");
         $fdisplay(fd,"cycle,core,seq,pc,word");

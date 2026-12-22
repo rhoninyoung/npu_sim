@@ -47,8 +47,8 @@ class Tile(unittest.TestCase):
         trace,info=simulate([p]+[[encode("EXIT")]]*15,1,1)
         first=trace[4][0]
         self.assertEqual([r[0]-first for r in trace[4:]],
-                         [*range(32),47,48,63,79,96,112])
-        self.assertEqual(info["cycles"],first+113)
+                         [*range(32),152,153,273,394,411,532])
+        self.assertEqual(info["cycles"],first+533)
 
     def test_matrix_trace_corruption(self):
         # A later write overwrites ACC0. The first write must still be
@@ -65,19 +65,22 @@ class Tile(unittest.TestCase):
             trace=[f'0,{i},{i},{word}\n' for i in range(2)]
             (ref/"trace.csv").write_text('core,seq,pc,word\n'+''.join(trace))
             (case/"issue.csv").write_text('cycle,core,seq,pc,word\n10,'+trace[0]+'11,'+trace[1])
-            (pred/"matrix.csv").write_text('cycle,core,seq,acc,stages\n26,0,0,0,c000\n27,0,1,0,8000\n')
+            # At the first retirement bits 120 and 119 are both valid.
+            both,tail=f"{3<<119:x}",f"{1<<120:x}"
+            (pred/"matrix.csv").write_text(
+                f'cycle,core,seq,acc,stages\n131,0,0,0,{both}\n132,0,1,0,{tail}\n')
             bits='0'*2048
             (ref/"matrix.csv").write_text(f'core,seq,acc,fp32\n0,0,0,{bits}\n0,1,0,{bits}\n')
             def compare(first):
                 (case/"matrix.csv").write_text(
-                    f'cycle,core,acc,stages,fp32\n{first}\n27,0,0,8000,{bits}\n')
+                    f'cycle,core,acc,stages,fp32\n{first}\n132,0,0,{tail},{bits}\n')
                 return validate(case,pred,1,False)
-            self.assertEqual(compare(f'26,0,0,c000,{bits}')['checked_fp32'],512)
-            for row in ('25,0,0,c000','26,0,1,c000','26,0,0,8000'):
+            self.assertEqual(compare(f'131,0,0,{both},{bits}')['checked_fp32'],512)
+            for row in (f'130,0,0,{both}',f'131,0,1,{both}',f'131,0,0,{tail}'):
                 with self.assertRaisesRegex(ValueError,"retirement"):
                     compare(row+','+bits)
             with self.assertRaisesRegex(ValueError,"FP32 mismatch"):
-                compare('26,0,0,c000,1'+bits[1:])
+                compare(f'131,0,0,{both},1'+bits[1:])
 
     def test_physical_limits(self):
         exit_op=encode("EXIT")

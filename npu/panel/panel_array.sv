@@ -8,6 +8,7 @@ module panel_array #(
     // Native ROM issue is selected at elaboration by npu_isa_array.
     // The standalone descriptor test remains available for D8 comparisons.
     parameter bit NATIVE=0, HALF_RETURN=0,
+    localparam integer LAT=NATIVE ? 121:16,
     localparam integer PAGE=COMPACT ? 16:24,
     localparam integer Q_BITS=COMPACT ? 4:8,
     localparam integer OUT_BITS=NATIVE ? (HALF_RETURN ? 1024:2048):COMPACT ? 1024:4096,
@@ -62,7 +63,7 @@ module panel_array #(
     wire [31:0] r=32'(cmd[55:53]),c=32'(cmd[52:50]);
     // A and B occupy opposite physical half-planes. Each edge slice
     // also has two C subbanks, each holding one tile per output group.
-    // The native recurrence uses at most 14 VLM entries. Legacy compact
+    // The native recurrence uses at most seven VLM entries. Legacy compact
     // has one shared link and needs eight clocks per group.
     wire fits=NATIVE ? (r>=4 && c>=4 && r*c<=30 && (k>1 || r*c==16)) :
                       !COMPACT || (!cmd[49] && r<=4 && c<=4 && (m*n<=16 || r*c<=2*k));
@@ -84,12 +85,18 @@ module panel_array #(
     // A full FIFO can withhold a *final* retirement. Freeze every producer
     // including multicast taps and the VLM ring. The FIFO and both return
     // hops keep draining. Never rely on a same-address read/write at full.
-    logic [9:0] wb[0:15];
-    assign blocked=NATIVE && HALF_RETURN && en && occupancy==16 && &wb[15][9:8];
+    logic [9:0] wb[0:LAT-1];
+    assign blocked=NATIVE && en && occupancy==16 && &wb[LAT-1][9:8];
     wire advance=en && !blocked;
     logic bf,wide,loading,running,read_page,use_page;
     logic [31:0] mt,nt,kt,rr,cc,period,warmup;
     logic [31:0] ry,rx,rk,rs,cy,cx,ck,cs;
+    // Sweep consecutive panels inside one recurrence window. Two cursors
+    // (multicast and issue) run the same order separated by warmup. Each
+    // remembers its window base to replay exactly the same groups at K+1.
+    logic [31:0] rp,cp,ry0,rx0,cy0,cx0;
+    wire [31:0] ryn=rx+cc>=nt ? ry+rr:ry, rxn=rx+cc>=nt ? 0:rx+cc;
+    wire [31:0] cyn=cx+cc>=nt ? cy+rr:cy, cxn=cx+cc>=nt ? 0:cx+cc;
     // For one small panel, spend two otherwise empty slots waiting for
     // A1 and B1. A0*B0 can start at 10 rather than waiting for rank 3.
     wire early=NATIVE && mt<=3 && nt<=3;
@@ -99,6 +106,12 @@ module panel_array #(
     wire [31:0] index=(cy+32'(ij[5:3]))*nt+cx+32'(ij[2:0]);
     wire ending=ck+1==kt;
     wire [31:0] slots=rr*cc;
+    // At Q=1 the paced producer starts one panel every 32 advances.
+    // Otherwise insert slack only after the last whole panel in a sweep.
+    wire [31:0] span=NATIVE && kt>1 ? slots:period;
+    wire read_last=rp+1==period, issue_last=cp+1==period;
+    wire read_next=rs+1==span && rp+1+span<=period;
+    wire issue_next=cs+1==span && cp+1+span<=period;
     assign slot=index[7:0];
     // Partial boundary panels preserve their chosen feedback phase.
     // Unallocated rows or columns never read, issue, or reach retirement.
@@ -119,23 +132,28 @@ module panel_array #(
                 mt<=m;nt<=n;kt<=k;rr<=r;cc<=c;
                 // One K step has no recurrence. Space full bursts by 32
                 // edges so the two-beat return cannot overflow the FIFO.
-                period<=NATIVE && k==1 ? 32:mx(16,mx(r*c,4*mx(r,c)));
+                period<=!NATIVE ? mx(16,mx(r*c,4*mx(r,c))) : k==1 ? 32 :
+                        r*c==16 && m*n>112 ? 128 : r*c==25 && m*n>100 ? 125 : LAT;
+                rp<=1;cp<=0;ry0<=0;rx0<=0;cy0<=0;cx0<=0;
                 warmup<=NATIVE && m<=3 && n<=3 ? 9:startup(r,c)-1;
                 fill_a<=0;fill_b<=0;use_a<=0;use_b<=0;
                 ry<=0;rx<=0;rk<=0;rs<=1;loading<=1;read_page<=0;
                 cy<=0;cx<=0;ck<=0;cs<=0;running<=0;use_page<=0;
             end else if(busy) begin
                 if(loading) begin
-                    if(rs+1==period) begin
+                    rp<=read_last ? 0:rp+1;
+                    if(read_last || read_next) begin
                         rs<=0;read_page<=!read_page;
                         fill_a<=fill_a+rr[2:0];fill_b<=fill_b+cc[2:0];
-                        if(rk+1==kt) begin
-                            rk<=0;
-                            if(rx+cc>=nt) begin
-                                rx<=0;ry<=ry+rr;
-                                if(ry+rr>=mt) loading<=0;
-                            end else rx<=rx+cc;
-                        end else rk<=rk+1;
+                        if(read_next) begin
+                            ry<=ryn;rx<=rxn;
+                        end else if(rk+1==kt) begin
+                            rk<=0;ry<=ryn;rx<=rxn;
+                            ry0<=ryn;rx0<=rxn;
+                            if(ryn>=mt) loading<=0;
+                        end else begin
+                            rk<=rk+1;ry<=ry0;rx<=rx0;
+                        end
                     end else rs<=rs+1;
                 end
                 if(warmup!=0) begin
@@ -143,16 +161,19 @@ module panel_array #(
                     if(warmup==1) running<=1;
                 end
                 if(running) begin
-                    if(cs+1==period) begin
+                    cp<=issue_last ? 0:cp+1;
+                    if(issue_last || issue_next) begin
                         cs<=0;use_page<=!use_page;
                         use_a<=use_a+rr[2:0];use_b<=use_b+cc[2:0];
-                        if(ending) begin
-                            ck<=0;
-                            if(cx+cc>=nt) begin
-                                cx<=0;cy<=cy+rr;
-                                if(cy+rr>=mt) running<=0;
-                            end else cx<=cx+cc;
-                        end else ck<=ck+1;
+                        if(issue_next) begin
+                            cy<=cyn;cx<=cxn;
+                        end else if(ending) begin
+                            ck<=0;cy<=cyn;cx<=cxn;
+                            cy0<=cyn;cx0<=cxn;
+                            if(cyn>=mt) running<=0;
+                        end else begin
+                            ck<=ck+1;cy<=cy0;cx<=cx0;
+                        end
                     end else cs<=cs+1;
                 end
                 if(done) busy<=0;
@@ -162,7 +183,7 @@ module panel_array #(
     // Eight 128-byte synchronous reads. Each directed multicast hop
     // registers one beat. A taps on its row. B forks on its target column.
     wire get_a=advance && loading && rs<rr*4 && ry+rs/4<mt;
-    wire get_b=advance && loading && rs<cc*4 && rx+rs/4<nt;
+    wire get_b=advance && loading && ry<mt && rs<cc*4 && rx+rs/4<nt;
     assign rd=accept?8'hff:{{4{get_b}},{4{get_a}}};
     for(genvar p=0;p<4;p=p+1) begin:addr
         assign ra[p]=!busy ? 0:15'(((ry+rs/4)*kt+rk)*4+rs%4);
@@ -202,13 +223,13 @@ module panel_array #(
     wire [15:0][2:0] unused_spm;
     wire [35:0] unused_rf,unused_df,unused_af;
     // All cores advance in lockstep. A tag checks the feedback identity
-    // even when bubbles separate K panels. D=16 uses direct bypass.
+    // even when bubbles separate K panels. D=LAT uses direct bypass.
     logic [8:0] delayed[0:19];
     logic [4:0] pos;
-    wire direct=period==16 || (COMPACT && (!NATIVE || kt==1));
-    wire [8:0] previous={wb[15][9] && !wb[15][8],wb[15][7:0]};
+    wire direct=period==LAT || (COMPACT && (!NATIVE || kt==1));
+    wire [8:0] previous={wb[LAT-1][9] && !wb[LAT-1][8],wb[LAT-1][7:0]};
     wire [8:0] feedback=direct?previous:delayed[pos];
-    npu_array #(.COLLECTIVE(NATIVE)) array(.clk,.rst_n(!reset),.enable(legacy && (!busy || NATIVE)),
+    npu_array #(.COLLECTIVE(NATIVE),.REFERENCE(!NATIVE)) array(.clk,.rst_n(!reset),.enable(legacy && (!busy || NATIVE)),
         .bf16(busy ? bf:legacy_bf),.shared_blocks,.words,.insn,.pc,.issue(issued),
         .halted(unused_halt),.conflict(unused_conflict),.seq(unused_seq),
         .decoded(unused_dec),.spm_fire(unused_spm),.read_index,.write_index,.read_data,.write_data,.we,
@@ -217,19 +238,19 @@ module panel_array #(
         .ring_read(NATIVE && !direct),.ring_write(previous[8]),.ring_addr(pos[3:0]),
         .panel_a(a),.panel_b(b),.partial_in(seed),.partial_out(partial),.packed_out(result),.retired(retire));
 
-    assign store=advance && &wb[15][9:8];
-    assign dest=wb[15][7:0];
+    assign store=advance && &wb[LAT-1][9:8];
+    assign dest=wb[LAT-1][7:0];
     always @(posedge clk) begin
         if(reset || !busy) begin
             pos<=0;
-            for(integer h=0;h<16;h=h+1) wb[h]<=0;
+            for(integer h=0;h<LAT;h=h+1) wb[h]<=0;
             for(integer h=0;h<20;h=h+1) delayed[h]<=0;
         end else if(fire && !blocked) begin
             wb[0]<={issue,ending,slot};
-            for(integer h=1;h<16;h=h+1) wb[h]<=wb[h-1];
+            for(integer h=1;h<LAT;h=h+1) wb[h]<=wb[h-1];
             if(!direct) begin
                 delayed[pos]<=previous;
-                pos<=32'(pos)+17==period ? 0:pos+1'b1;
+                pos<=32'(pos)+LAT+1==period ? 0:pos+1'b1;
             end
         end
     end
@@ -290,7 +311,7 @@ module panel_array #(
             end
         end
         // Read-old semantics on same-index updates. No extra FP32
-        // scratch access for D=16. Only completed sums go to result SRAM.
+        // scratch access for D=LAT. Only completed sums go to result SRAM.
         if(!COMPACT) begin:long_feedback
             logic [8191:0] ring[0:19];
             always @(posedge clk) if(en && !direct && previous[8]) ring[pos]<=partial[z];
@@ -378,7 +399,7 @@ module panel_array #(
     assign wr=en ? mask1:0;
     assign done=left==1 && |wr && group_end;
     assign fault=base_fault || (rom_active && !legacy) || (busy && legacy && !NATIVE) || (en && (
-        (retire!={16{!blocked && wb[15][9]}}) || |conflicts ||
+        (retire!={16{!blocked && wb[LAT-1][9]}}) || |conflicts ||
         (issue && index>=mt*nt) ||
         (issue && !zero_seed && feedback!={1'b1,slot}) ||
         (store && (32'(dest)>=mt*nt || (!wide && (tail>=256 || 32'(occupancy)>=(1<<Q_BITS))))) ||
