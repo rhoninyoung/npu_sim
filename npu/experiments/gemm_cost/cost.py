@@ -4,6 +4,7 @@ Run under NPU_PYTHON (Python >=3.10 for int.bit_count).
 import json,csv,itertools,math
 from pathlib import Path
 from .run import REPORT,OUT,SRC
+from .. import asap7
 from .order import make
 from npu.isa import require,sha,write_json
 def load(p):
@@ -90,7 +91,9 @@ def bounds():
 def main():
     proof=bounds()
     for n in [4,6]:require(make(n,6) and all(make(n,a) is None for a in range(n,6)),'slot minimization')
-    areas=load(REPORT/'synth.json')['cells']
+    synth=load(REPORT/'synth.json')
+    require(synth.get('technology')==asap7.provenance(), 'Regenerate ASAP7 synth.json with gemm_cost.ppa')
+    areas=synth['cells']
     # Uniform standard-cell array proxy (per 8-bit lane). Exclude physically
     # unchanged panel-to-FMA alignment, FMA pipeline, and 32 MiB of SRAM.
     area=lambda depth,width:areas[f'rf{depth}']['area_lib_units']*width
@@ -118,11 +121,11 @@ def main():
     require(len(cases)==24,'missing test')
     with (REPORT/'activity.csv').open('w',newline='') as f:
         tab=csv.DictWriter(f,fieldnames=power_rows[0]);tab.writeheader();tab.writerows(power_rows)
-    summary=dict(ppa=ppa,proof=proof,cases=cases,passed90=sum(x['local_90'] for x in cases),
+    summary=dict(technology=synth['technology'],ppa=ppa,proof=proof,cases=cases,passed90=sum(x['local_90'] for x in cases),
         passed95=sum(100*x['ideal']>=95*x['local'] for x in cases),edge90=sum(x['edge_90'] for x in cases))
     write_json(REPORT/'audit.json',summary)
     for f in [*REPORT.glob('*.csv'),*REPORT.glob('*.json'),
-              *Path('npu/experiments/gemm_cost').glob('*.*'),Path('npu/float/npu_fp.sv'),
+              *Path('npu/experiments/gemm_cost').glob('*.*'),Path('npu/float/npu_fp.sv'),Path('npu/experiments/asap7.py'),
               Path('npu/fabric/npu_xy.sv'),Path('npu/fabric/npu_df.sv')]:
         if f.name=='hashes.json' or not f.is_file(): continue
         hashes[str(f)]=sha(f)

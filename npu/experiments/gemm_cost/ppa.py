@@ -1,32 +1,31 @@
 """Reduced physical proxies. Synthesize the original scalar FMA and scalable bit lanes.
 No target-node or signoff interpretation. Keep the reference library outside reports.
 """
-import re,json,subprocess
+import re,subprocess
 from pathlib import Path
-from npu.isa import sha,write_json
+from npu.isa import write_json
+from .. import asap7
 from .run import OUT,REPORT
-root=Path('.local/tools/ppa-local')
-yosys=root/'venv/bin/yowasp-yosys'
-ref=root/'ref/ref.lib'
 rtl=Path('npu/float/npu_fp.sv').read_text()
 body=rtl.split('package npu_fp;')[1].split('endpackage')[0].split('function automatic logic [31:0] fma16')[0]
 body+='function automatic logic [31:0] fma16'+rtl.split('function automatic logic [31:0] fma16')[1].split('endfunction')[0]+'endfunction'
 def run(name,verilog):
     work=OUT/'synth'
-    work.mkdir(exist_ok=True)
+    work.mkdir(parents=True,exist_ok=True)
+    flags=asap7.mapping_flags()
     p=work/(name+'.sv')
     p.write_text(verilog)
     ys=work/(name+'.ys')
-    (work/'io.constr').write_text("set_driving_cell INV_X1\nset_load 3.0\n")
+    (work/'io.constr').write_text(asap7.CONSTRAINTS)
     ys.write_text(f"""read_verilog -sv {p}
 synth -top top -noabc
-dfflibmap -liberty {ref}
-abc -liberty {ref} -constr {work}/io.constr
-stat -liberty {ref}
+dfflibmap {flags}
+abc {flags} -constr {work}/io.constr
+stat {flags}
 """)
     log=work/(name+'.log')
     with log.open('w') as f:
-        status=subprocess.run([yosys,'-s',ys],stdout=f,stderr=subprocess.STDOUT)
+        status=subprocess.run([asap7.YOSYS,'-s',ys],stdout=f,stderr=subprocess.STDOUT)
     txt=log.read_text()
     if status.returncode: raise RuntimeError(txt[-800:])
     print(name,*[x for x in txt.splitlines() if 'Chip area' in x or 'Delay =' in x][-3:],flush=True)
@@ -34,6 +33,7 @@ stat -liberty {ref}
     delay=re.findall(r'Delay\s*=\s*([0-9.]+)',txt)
     return dict(area_lib_units=area,abc_delay_ps=float(delay[-1]) if delay else None)
 if __name__=='__main__':
+    REPORT.mkdir(parents=True,exist_ok=True)
     results={}
     for n in (1,4):
         v=f'module top(input bf,input [{16*n-1}:0] a,b,input [31:0] ps,output [31:0] out);\n'+body+'\nwire [31:0] z0=ps;\n'
@@ -47,5 +47,5 @@ if __name__=='__main__':
         assign q=mem[ra];
         endmodule"""
         results['rf'+str(depth)]=run(f'rf{depth}',v)
-    write_json(REPORT/'synth.json',dict(lib_sha256=sha(ref),version=subprocess.check_output([yosys,'-V'],text=True).strip(),
-        source=(root/'ref/ref.url').read_text().strip(),cells=results))
+    write_json(REPORT/'synth.json',dict(technology=asap7.provenance(),version=subprocess.check_output([asap7.YOSYS,'-V'],text=True).strip(),
+        cells=results))

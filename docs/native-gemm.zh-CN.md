@@ -77,7 +77,7 @@ EXIT
 
 [综合脚本](../npu/panel/synth.py)用 Yosys 0.72 对两个完整宽度的 RTL 模块检查 bank 数量、宽度、深度和读写端口，随后做完整宽度的通用逻辑综合和结构检查。各 bank 都是异步读、同步写。以寄存器实现时，A、B 模块各产生 32,768 个带使能触发器，C 模块产生 65,536 个。合计每核 131,072 位。这说明逻辑可综合，同时也暴露出直接用触发器实现的面积代价。
 
-另用本地 Nangate45 参考库映射每组 8 位的缩小实例，A/B 与结果队列的 ABC 局部路径估算分别为 267.16 ps、278.06 ps。这些数值未计入全宽扇出、返回布线、FMA 路径和时钟树，不能用来声明整核频率。若改为同步 SRAM，还需要为读延迟重新安排地址和转发。整片布线、面积、功耗、STA 与真实 DDR 供数仍待验证。
+首版曾用本地 Nangate45 参考库映射每组 8 位的缩小实例，A/B 与结果队列的 ABC 局部路径估算分别为 267.16 ps、278.06 ps。这些数值未计入全宽扇出、返回布线、FMA 路径和时钟树，不能用来声明整核频率。若改为同步 SRAM，还需要为读延迟重新安排地址和转发。整片布线、面积、功耗、STA 与真实 DDR 供数仍待验证。
 
 ## 验证与复现
 
@@ -91,7 +91,7 @@ make network
 make isa-gemm
 ```
 
-[主回归](../npu/panel/native_check.py)也支持 `make isa-gemm PANEL_ARCHIVE=runs/panel.nE9LTJXL/verify`，可替换成新的 `make panel` 输出目录。使用本地 Yosys 和参考库的单独步骤为 `python -m npu.panel.synth runs/isa-cache-synth`。依赖安装见 [D7 综合说明](../npu/experiments/gemm_cost/README.md)。
+[主回归](../npu/panel/native_check.py)也支持 `make isa-gemm PANEL_ARCHIVE=runs/panel.nE9LTJXL/verify`，可替换成新的 `make panel` 输出目录。使用本地 Yosys 和参考库的单独步骤为 `python -m npu.panel.synth runs/isa-cache-synth`。当前脚本使用 ASAP7 预测型 7 nm 库，旧版数据用于历史对照。依赖安装见 [D7 综合说明](../npu/experiments/gemm_cost/README.md)。
 
 - **同程序核对**　默认 AOT 为 22 个形状、两种精度生成共 44 组 ROM。42 组走新指令，32×32×32 的两组走普通路径。使用 C ABI、独立 CLI、[RTL 驱动](../npu/panel/isa_check.cpp)及[时序模型](../npu/panel/timing.py)读取同一组程序，数值准入在计费前完成。普通主机清零 C，CLI 和 RTL 使用相同的 NaN 输出哨兵，核对 A/B 及最终完整镜像。与历史 34 组输入及输出的比较均通过。
 - **时序**　核对每核受理的 PC、指令字、发射时刻和总周期。面板逐拍核对读地址、使能、组号、清零、退休掩码、写组、边缘地址、返回掩码和 FIFO 占用。两种精度各跑 7 个复位与周期暂停场景。另有两组相消测试，把 4096、1、−4096 分布在不同 K16 块，最终所有元素均精确为 1。合计检查 69,174 拍。额外 7 组不一致投票、非法形状、容量和长度反例均被拒绝。D8 不导出所有内部 FP32 值，逐次 MMA.Z/MMA 的寄存器结果另由 `make tensor` 检查。

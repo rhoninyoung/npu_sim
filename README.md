@@ -45,6 +45,8 @@ ISA 与微架构草案
 
 运行 `make isa-gemm` 复核[自适应面板、写回带宽和局部时序](docs/gemm-panels.zh-CN.md)。默认配置下，320³ 从 1,298 拍降至 557 拍，128³ 从 152 拍降至 150 拍。每核新增 16 KiB 数据缓存，8 片 Shared 各读 128 B/拍、各写 2×256 B/拍。FP16、BF16 的 512³ 和 1024³ 分别达到全片峰值的 97.71% 和 99.71%，包含边缘写回和 EXIT。输入按面板布局驻留，重排与 DDR 另计。回归也覆盖全片 2 KiB/拍的窄版。指令接入过程见[首版原生 GEMM](docs/native-gemm.zh-CN.md)。[旧 D8 试验](docs/panel-gemm.zh-CN.md)保留为端口和缓存对照。
 
+物理仿真默认使用 [ASAP7 预测型 7 nm 标准单元库](docs/gemm-panels.zh-CN.md#3-7-nm-仿真基线与局部时序)。周期级利用率与时钟频率分开报告。当前首级 FMA 局部路径未满足 1 GHz。
+
 ## 先跑一块矩阵
 
 准备小端主机、Python 3.11、CMake 3.20+ 和支持 `_Float16` 的 C++17 编译器。第一个例子只用 Python 标准库。

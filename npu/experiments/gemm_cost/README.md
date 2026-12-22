@@ -30,18 +30,18 @@ cmp "$tmp/data.bin" "$d/golden.bin"
 
 ## 局部综合
 
-[ppa.py](ppa.py) 从原始 SystemVerilog 抽出精确 FMA 函数，对一条和四条级联路径进行 Yosys/ABC 映射。局部寄存器文件以 8 bit 数据通路比较。[paths.py](paths.py) 覆盖 D7 指令约束和一级计算选择。使用独立的 .local/tools/ppa-local 环境和 OpenROAD 测试库。局部综合是独立实验。没有项目工艺库的多角 STA，不能把这些纳秒数直接作为整芯片工作频率。
+[ppa.py](ppa.py) 从原始 SystemVerilog 抽出精确 FMA 函数，对一条和四条级联路径进行 Yosys/ABC 映射。局部寄存器文件以 8 bit 数据通路比较。[paths.py](paths.py) 覆盖 D7 指令约束和一级计算选择。使用独立的 `.local/tools/ppa-local` 环境和 [ASAP7 预测型 7 nm 库](https://asap.asu.edu/)，映射采用 RVT 典型角。这里的 ABC 延迟只用于局部比较，原生指令的三个工艺角的 STA 结果 见[面板与时序](../../../docs/gemm-panels.zh-CN.md)。
+
+使用 Git 和 bsdtar 安装 [固定版本](../asap7.py) 的 Liberty 文件。下载只在显式运行安装命令且本地尚无库时发生。已有同版本源文件时可加 `--source /path/to/asap7sc7p5t_28`。旧报告需重新生成，缺少新库时脚本会停止并提示安装。
 
 ```sh
 source npu/env.sh
 p=.local/tools/ppa-local
-mkdir -p "$p/ref"
+mkdir -p "$p"
 uv venv --allow-existing --python 3.11 "$p/venv"
 uv pip install --python "$p/venv/bin/python" 'yowasp-yosys==0.72.0.0.post1310'
-url=https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD/master/test/Nangate45/Nangate45_typ.lib
-printf '%s\n' "$url" > "$p/ref/ref.url"
-curl -fLsS "$url" -o "$p/ref/ref.lib"
-printf '%s  %s\n' 2efd0b32eb580e4e60e72fc0575bb3bc69aac907c91d908442e4ae6d7fe55895 "$p/ref/ref.lib" | shasum -a 256 -c -
+python -m npu.experiments.asap7
+# 以下 D7 实验使用 make stream 和 make distributed 的数据
 python3 -m npu.experiments.gemm_cost.ppa
 python3 -m npu.experiments.gemm_cost.paths
 "$NPU_PYTHON" -m npu.experiments.gemm_cost.cost

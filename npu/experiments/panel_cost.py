@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 
 from ..isa import require, sha, write_json
+from .asap7 import PVT
+
+VOLTAGE=PVT["TT"][0]
 
 
 def activity(case,rtl):
@@ -39,7 +42,7 @@ def activity(case,rtl):
     require(sent==2*m*n,"traffic")
     # Two registered hops each see the same transitions, assuming a
     # zero initial bus and idle hold. Evaluate one illustrative C,V,f point.
-    joules=2*changes*0.5*200e-15*0.8**2
+    joules=2*changes*0.5*200e-15*VOLTAGE**2
     return dict(case=case.name,bytes_per_core=width,clocks=info["cycles"],
                 queue=info["max_queue"],backpressure=info["backpressure"],
                 payload_bytes=sent,toggles_per_hop=changes,active_toggle_rate=changes/(sent*8),
@@ -79,7 +82,7 @@ def run(root,out,baseline=None):
             axes+=1
     write_json(out/"summary.json",dict(cases=len(rows),paired=paired,axis_pairs=axes,
         may_read_top_region=dual,qualification=sha(root/"summary.json"),activity=sha(out/"activity.csv"),
-        sensitivity=dict(hops=2,load_fF=200,voltage_V=0.8,frequency_GHz=1.0,initial_data=0),
+        sensitivity=dict(hops=2,load_fF=200,voltage_V=VOLTAGE,frequency_GHz=1.0,initial_data=0),
         scope="data-only transition estimate, excludes clock, controls, SRAM, leakage and glitches"))
 
 

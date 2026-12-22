@@ -5,15 +5,16 @@ from pathlib import Path
 import re
 import subprocess
 from ..isa import require, sha, write_json
+from ..experiments import asap7
 
 
 def check(out):
+    flags=asap7.mapping_flags()
+    read_libs="\n".join(f"read_liberty -lib -ignore_miss_func -ignore_miss_dir {lib}"
+                        for lib in asap7.libraries("TT"))
     out.mkdir(parents=True)
-    tools=Path(".local/tools/ppa-local")
-    yosys=tools/"venv/bin/yowasp-yosys"
-    lib=tools/"ref/ref.lib"
     results={}
-    (out/"load.constr").write_text("set_driving_cell INV_X1\nset_load 3.0\n")
+    (out/"load.constr").write_text(asap7.CONSTRAINTS)
     for name,count,depth,width in (("npu_panel_cache",4,8,1024),("npu_result_fifo",2,16,2048)):
         src=Path("npu/panel")/(name+".sv")
         script=out/(name+".ys")
@@ -32,15 +33,15 @@ design -reset
 read_verilog -sv {src}
 chparam -set W 8 {name}
 synth -top {name} -noabc
-dfflibmap -liberty {lib}
-abc -liberty {lib} -constr {out}/load.constr
-read_liberty -lib -ignore_miss_func -ignore_miss_dir {lib}
+dfflibmap {flags}
+abc {flags} -constr {out}/load.constr
+{read_libs}
 check -assert
-stat -liberty {lib}
+stat {flags}
 """)
         log=out/(name+".log")
         with log.open("w") as f:
-            subprocess.run([yosys,"-s",script],stdout=f,stderr=subprocess.STDOUT,check=True)
+            subprocess.run([asap7.YOSYS,"-s",script],stdout=f,stderr=subprocess.STDOUT,check=True)
         cells=json.loads(net.read_bytes())["modules"][name]["cells"]
         banks=[c["parameters"] for c in cells.values() if c["type"]=="$mem_v2"]
         require(len(banks)==count,"bank count")
@@ -59,7 +60,7 @@ stat -liberty {lib}
                            lane8_delay_ps=float(delay[-1]) if delay else None)
     require(2*results["npu_panel_cache"]["bytes"]+results["npu_result_fifo"]["bytes"]==16384,
             "budget")
-    write_json(out/"summary.json",dict(status="PASS",banks=results,lib=sha(lib),
+    write_json(out/"summary.json",dict(status="PASS",banks=results,technology=asap7.provenance(),
                scope="full port inference and 8-bit mapped lane only, no placement or STA"))
     print(results)
 

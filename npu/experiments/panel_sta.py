@@ -1,4 +1,4 @@
-"""Pre-layout, single-corner register-to-register probes for native MMA.PANEL."""
+"""Pre-layout, ASAP7 multi-corner register-to-register probes for native MMA.PANEL."""
 import argparse
 import re
 import subprocess
@@ -6,7 +6,8 @@ from pathlib import Path
 
 from ..isa import require, sha, write_json
 from ..panel.timing import geometry
-from .gemm_cost.ppa import body, ref, yosys
+from . import asap7
+from .gemm_cost.ppa import body
 
 
 def probes():
@@ -63,49 +64,65 @@ endmodule"""
 endmodule"""
 
 
-def probe(work,sta,name,rtl):
+def probe(work,sta,name,rtl,flags,corners):
     src=work/f"{name}.sv"
     src.write_text(rtl)
     net=work/f"{name}.v"
     script=work/f"{name}.ys"
     script.write_text(f"""read_verilog -sv {src}
 synth -top top -noabc
-dfflibmap -liberty {ref}
-abc -liberty {ref} -constr {work}/load.constr
-stat -liberty {ref}
+dfflibmap {flags}
+abc {flags} -constr {work}/load.constr
+stat {flags}
 splitnets -ports
 clean -purge
 write_verilog -noattr -noexpr -nodec {net}
 """)
     log=work/f"{name}.log"
     with log.open("w") as f:
-        subprocess.run([yosys,"-s",script],stdout=f,stderr=subprocess.STDOUT,check=True)
+        subprocess.run([asap7.YOSYS,"-s",script],stdout=f,stderr=subprocess.STDOUT,check=True)
     area=float(re.findall(r"Chip area.*?:\s*([0-9.]+)",log.read_text())[-1])
-    tcl=work/f"{name}.tcl"
-    tcl.write_text(f"""read_liberty {ref}
+    # Keep exactly the same TT-mapped netlist for the slow and fast checks.
+    timing={c:analyze(work,sta,name,net,c,paths) for c,paths in corners.items()}
+    print(name, {c:r["setup_ns"] for c,r in timing.items()}, area, flush=True)
+    return dict(cell_area_lib_units=area,net=sha(net),source=sha(src),corners=timing)
+
+
+def analyze(work,sta,name,net,corner,paths):
+    tcl=work/f"{name}-{corner}.tcl"
+    read_libs="\n".join(f"read_liberty {lib}" for lib in paths)
+    # ASAP7's native unit is ps. Keep the summary in ns and explicitly
+    # verify the command units and the 7 ns period change (90% usable).
+    tcl.write_text(f"""{read_libs}
 read_verilog {net}
 link_design top
-create_clock -name core -period 1.0 [get_ports clk]
-set_clock_uncertainty -setup 0.10 [get_clocks core]
+report_units
+create_clock -name core -period 1000 [get_ports clk]
+set_clock_uncertainty -setup 100 [get_clocks core]
 set_load 3.0 [all_outputs]
 report_checks -from [all_registers -clock_pins] -to [all_registers -data_pins] -path_delay max -digits 5
 report_checks -from [all_registers -clock_pins] -to [all_registers -data_pins] -path_delay min -digits 5
-create_clock -name core -period 8.0 [get_ports clk]
-set_clock_uncertainty -setup 0.80 [get_clocks core]
+create_clock -name core -period 8000 [get_ports clk]
+set_clock_uncertainty -setup 800 [get_clocks core]
 report_checks -from [all_registers -clock_pins] -to [all_registers -data_pins] -path_delay max -digits 5
 exit
 """)
-    report=work/f"{name}.sta"
+    report=work/f"{name}-{corner}.sta"
     with report.open("w") as f:
         subprocess.run([sta,"-no_init","-exit",tcl],stdout=f,stderr=subprocess.STDOUT,check=True)
     text=report.read_text()
-    slack=re.findall(r"([-0-9.]+)\s+slack \((?:MET|VIOLATED)\)",text)
-    require(len(slack)==3 and "Error:" not in text,f"STA failed, see {report}")
-    result=dict(setup_ns=float(slack[0]),hold_ns=float(slack[1]),cell_area_lib_units=area,
-                setup_125MHz_ns=float(slack[2]),
-                net=sha(net),source=sha(src),report=sha(report))
-    print(name,slack,area,flush=True)
-    return result
+    require("Error:" not in text and "Warning:" not in text, f"Check {report}")
+    return dict(**parse_slack(text),report=sha(report))
+
+
+def parse_slack(text):
+    units={line.strip() for line in text.splitlines()}
+    require({"time 1ps","capacitance 1fF"}<=units, "Unexpected OpenSTA units")
+    values=re.findall(r"([-0-9.]+)\s+slack \((?:MET|VIOLATED)\)",text)
+    require(len(values)==3,"Expected two setup checks and one hold check")
+    setup,hold,slow=(float(v)/1000 for v in values)
+    require(abs(slow-setup-6.3)<0.00001,"Inconsistent STA period or uncertainty")
+    return dict(setup_ns=setup,hold_ns=hold,setup_125MHz_ns=slow)
 
 
 def verify_shape(work):
@@ -139,12 +156,14 @@ endmodule
 
 
 def run(work,sta):
+    flags=asap7.mapping_flags()
+    corners={c:asap7.libraries(c) for c in asap7.PVT}
     work.mkdir(parents=True)
-    (work/"load.constr").write_text("set_driving_cell INV_X1\nset_load 3.0\n")
-    results={name:probe(work,sta,name,rtl) for name,rtl in probes()}
-    write_json(work/"summary.json",dict(lib=sha(ref),sta=sha(sta),probes=results,
+    (work/"load.constr").write_text(asap7.CONSTRAINTS)
+    results={name:probe(work,sta,name,rtl,flags,corners) for name,rtl in probes()}
+    write_json(work/"summary.json",dict(technology=asap7.provenance(),sta=sha(sta),probes=results,
                clock_ns=[1,8],setup_uncertainty_ns=[0.10,0.80],selector_cases=verify_shape(work),
-               scope="TT register-to-register probes only, no interconnect, macros or CTS"))
+               scope="ASAP7 predictive register-to-register probes only, no interconnect, macros or CTS"))
 
 
 if __name__=="__main__":
