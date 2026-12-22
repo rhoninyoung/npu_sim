@@ -111,6 +111,9 @@ class Task:
         return max(x.base+x.size for x in (*self.inputs,self.output))
 
     def check(self, programs):
+        from .panel.isa import collective, program
+        if collective(programs):
+            require(programs == program(self), "collective shape or placement mismatch")
         w=set(self.output.blocks())
         return verify(programs,self.blocks,self.readable,w,w)
 
@@ -130,8 +133,10 @@ class Plan:
     order: str="row"
     resident: bool=False
     stores: int=1
+    collective: bool=False
 
     def __post_init__(self):
+        require(type(self.collective) is bool, "collective flag")
         require(1<=self.window<=4 and 1<=self.stores<=4 and 1<=self.mr<=4 and 1<=self.nr<=4
                 and self.mr*self.nr<=8 and self.order in ("row","column","snake","grid"),"invalid plan")
 
@@ -479,7 +484,13 @@ def score_softmax(a,t,i):
                 a("WAIT",u)
 
 
-def generate(t, plan=Plan()):
+def generate(t, plan=None):
+    from .panel.isa import eligible, program
+    if plan is None:
+        plan=Plan(collective=eligible(t))
+    if plan.collective:
+        require(plan==Plan(collective=True), "collective has no scalar scheduling knobs")
+        return program(t)
     cores=[Asm(plan) for _ in range(16)]
     x=t.inputs[0]
     if t.op in MATRIX:

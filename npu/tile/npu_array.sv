@@ -3,7 +3,8 @@
 // from reset release until all active cores halt and transport is empty.
 module npu_array #(
     parameter integer CORES=16,
-    parameter integer LOCAL_BLOCKS=64
+    parameter integer LOCAL_BLOCKS=64,
+    parameter bit COLLECTIVE=0
 ) (
     input wire clk,rst_n,enable,bf16,
     input wire [16:0] shared_blocks,
@@ -18,6 +19,12 @@ module npu_array #(
     input wire [7:0][1023:0] read_data,
     output wire [7:0][1023:0] write_data,
     output wire [7:0] we,
+    input wire panel,step,inject,clear_sum,
+    input wire [4095:0] panel_a[0:CORES-1],panel_b[0:CORES-1],
+    input wire [8191:0] partial_in[0:CORES-1],
+    output wire [8191:0] partial_out[0:CORES-1],
+    output wire [4095:0] packed_out[0:CORES-1],
+    output wire [CORES-1:0] retired,
     output wire fault,idle,done,
     output wire [35:0] read_fire,data_fire,ack_fire
 );
@@ -46,8 +53,11 @@ module npu_array #(
             assign ai[t]=0;
             assign read_accept[t]=0;
             assign ack_accept[t]=1;
-            npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS)) tile(
-                .clk,.rst_n,.enable,.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
+            npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS),.COLLECTIVE(COLLECTIVE)) tile(
+                .clk,.rst_n,.enable(enable && (!panel || COLLECTIVE)),.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
+                .panel,.step,.inject,.clear_sum,.panel_a(panel_a[C]),.panel_b(panel_b[C]),
+                .partial_in(partial_in[C]),.partial_out(partial_out[C]),
+                .packed_out(packed_out[C]),.retired(retired[C]),
                 .pc(pc[C]),.seq(seq[C]),.issue(issue[C]),.halted(halted[C]),.decoded(decoded[C]),
                 .fault(faults[t]),.idle(idle_ep[t]),.conflict(conflict[C]),.spm_fire(spm_fire[C]),
                 .rd_valid(read_in[t]),.rd_ready(read_ready[t]),.rd_packet(ri[t]),

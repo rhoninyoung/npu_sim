@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive a synthetic 128-cubed GEMM through one time-multiplexed FP16 tile."""
+"""Drive a synthetic 128-cubed GEMM through one pipelined FP16 TensorCore."""
 
 import argparse
 import hashlib
@@ -50,15 +50,19 @@ def main():
     out.mkdir(exist_ok=True, parents=True)
     summary = out / "summary.json"
     summary.write_text('{"status":"RUNNING"}\n')
-    data = list(batches())
+    # Interleave 16 different output tiles. At t+16 the exact FP32 tail is
+    # the seed of the next panel of that same tile (standalone datapath).
+    grouped = list(batches())
+    data = [grouped[base+8*slot+k] for base in range(0,len(grouped),128)
+            for k in range(8) for slot in range(16)]
     if len(data) != 512:
         raise ValueError("incomplete problem")
-    stats = tile_check(out / "square128", data, 1, stress=False, feedback=True)
+    stats = tile_check(out / "square128", data, stress=False, feedback=True)
     report = {
         "status":"PASS", "source":"synthetic", "seed":SEED,
         "scope":"Synthetic inputs and integer dot products on standalone NPU FP16 tile only",
         "mnk":[128,128,128], "matrix":"A @ W.T", "dtype":"fp16",
-        "fp32_accumulation":"out_acc looped back to in_acc on next K16 beat 0",
+        "fp32_accumulation":"out_acc looped back to in_acc 16 edges later",
         "checked_final_fp16_codes":128*128, "fma_operations":128**3, "rtl":stats,
         "source_sha256":{f.name:hashlib.sha256(f.read_bytes()).hexdigest()
                          for f in [TILE,PKG,SRC/"tile_tb.sv",SRC/"check.py",Path(__file__)]},

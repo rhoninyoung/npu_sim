@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // One concrete compute+transport path. Only validated GEMM opcodes are enabled.
-module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
+module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64, parameter bit COLLECTIVE=0) (
     input wire clk,rst_n,enable,bf16,
     input wire [16:0] words,shared_blocks,
     input wire [63:0] imem_word,
@@ -12,6 +12,12 @@ module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
     output wire tx_valid,input wire tx_ready,output wire [1056:0] tx_packet,
     input wire rx_valid,output wire rx_ready,input wire [1056:0] rx_packet,
     input wire ack_valid,input wire [29:0] ack_packet,
+    input wire panel,step,inject,clear_sum,
+    input wire [4095:0] panel_a,panel_b,
+    input wire [8191:0] partial_in,
+    output wire [8191:0] partial_out,
+    output wire [4095:0] packed_out,
+    output wire retired,
     output wire [2:0] spm_fire
 );
     wire [2:0] valid,store,ready;
@@ -22,8 +28,9 @@ module npu_tile #(parameter logic [5:0] NODE=7, parameter integer BLOCKS=64) (
     wire compute_fault,storage_fault,network_fault,network_idle;
     assign fault=compute_fault || storage_fault || network_fault;
     assign spm_fire=valid & ready;
-    npu_compute compute(.clk,.rst_n,.enable,.bf16,.words,.shared_blocks,.imem_word,.pc,
+    npu_compute #(.COLLECTIVE(COLLECTIVE)) compute(.clk,.rst_n,.enable,.bf16,.words,.shared_blocks,.imem_word,.pc,
         .halted,.fault(compute_fault),.issue,.decoded,.seq,.dma_done(done),
+        .panel,.step,.inject,.clear_sum,.panel_a,.panel_b,.partial_in,.partial_out,.packed_out,.retired,
         .mem_valid(valid[0]),.mem_store(store[0]),.mem_addr(addr[0]),.mem_wdata(wdata[0]),
         .mem_ready(ready[0]),.mem_rdata(rdata[0]));
     npu_local #(.BLOCKS(BLOCKS)) local_spm(.clk,.rst_n,.valid,.store,.addr,.wdata,.ready,.rdata,

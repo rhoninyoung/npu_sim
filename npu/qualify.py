@@ -52,7 +52,7 @@ def run_stage(name, path, mesh):
     elif name=="standalone":
         run("control",PY,"npu/rtl/tests.py",path/"control","--long")
         run("lint","verilator","--lint-only","--top-module","npu_cluster","-Wall",*sorted((ROOT/"rtl").glob("npu_*.sv")))
-        run("float",PY,"npu/float/check.py",path/"float","--lanes",1,2,4,8,16)
+        run("float",PY,"npu/float/check.py",path/"float")
         run("vector",PY,"npu/vector/check.py",path/"vector")
         run("float_square128",PY,"npu/float/feedback.py",path/"float_square128")
     elif name=="integration":

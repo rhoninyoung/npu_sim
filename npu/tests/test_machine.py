@@ -50,7 +50,7 @@ class Contract(unittest.TestCase):
                  e("VADD",6,6,5),e("STS",0,1),e("TDMA_ST",2,1,3),e("WAIT",2)] + publish(6,4)
         code += [e("LOOP",2,1),e("VMUL",6,6,0)]+publish(6,5)
         prog=launch(code)
-        self.assertEqual({decode(w)[0] for w in prog[0]}, set(OPS))
+        self.assertEqual({decode(w)[0] for w in prog[0]}, set(OPS)-{"MMA.PANEL"})
         self.assertEqual(assemble("\n".join(map(text,prog[0]))), prog[0])
         self.assertEqual(len(list(expand(prog[0]))),len(prog[0])+7)
         out=self.run_valid(prog, data)

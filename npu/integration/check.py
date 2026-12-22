@@ -32,8 +32,9 @@ def model_build(out):
 
 
 def rtl_build(out,blocks,parallel):
+    isa.require(parallel==16, "fixed M16 N16 K16 pipeline")
     invoke([tool("iverilog"),"-g2012","-s","system_tb",f"-Psystem_tb.BLOCKS={blocks}",
-            f"-Psystem_tb.K_PAR={parallel}","-o","sim.vvp",*SOURCES],out,"rtl-build.log")
+            "-o","sim.vvp",*SOURCES],out,"rtl-build.log")
     return out / "sim.vvp"
 
 
@@ -47,8 +48,8 @@ def verify_equal(actual,expected,label):
     raise ValueError(f"{label} size mismatch: actual {len(actual)}, expected {len(expected)}")
 
 
-def execute(program_dir, image, expected, dtype, dest, parallel=1, model=None, rtl=None):
-    isa.require(dtype in ("fp16","bf16") and parallel in (1,2,4,8,16), "invalid configuration")
+def execute(program_dir, image, expected, dtype, dest, parallel=16, model=None, rtl=None):
+    isa.require(dtype in ("fp16","bf16") and parallel == 16, "invalid configuration")
     programs = isa.load_programs(program_dir)
     for c, prog in enumerate(programs):
         for pc, w in enumerate(prog):
@@ -91,7 +92,7 @@ def execute(program_dir, image, expected, dtype, dest, parallel=1, model=None, r
     dma = sum(c["ops"].get(op,0) for c in launch["cores"] for op in ("TDMA_LD","TDMA_ST"))
     isa.require(stats["matrix"] == matrix and stats["dma"] == dma
                 and stats["issued"] == launch["dynamic"] and stats["vector"] == vector
-                and stats["beats"] == matrix*16//parallel
+                and stats["beats"] == matrix
                 and stats["cycles"] == sum(int(v) for _,v in done), "RTL accounting mismatch")
     for name in ("trace.csv","effects.csv"):
         isa.require(filecmp.cmp(dest/name,model_out/name,shallow=False), f"RTL / CModel {name} mismatch")
@@ -120,7 +121,7 @@ def main():
     parser.add_argument("expected_bin",type=Path)
     parser.add_argument("dtype",choices=("fp16","bf16"))
     parser.add_argument("out_dir",type=Path)
-    parser.add_argument("--k-par",type=int,choices=(1,2,4,8,16),default=1)
+    parser.add_argument("--k-par",type=int,choices=(16,),default=16)
     args=parser.parse_args()
     report = execute(args.program_dir,args.input_bin,args.expected_bin,args.dtype,
                      args.out_dir.resolve(),args.k_par)

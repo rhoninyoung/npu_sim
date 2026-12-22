@@ -16,6 +16,7 @@ from npu.fabric.cluster import physical,parse_hex
 from npu.isa import ROOT,decode,emit_programs,expand,load_programs,require,sha,write_json
 from npu.kernels import standalone,generate,Plan
 from npu.runtime import Device
+from npu.tensor import STAGES, MMA_II, MAC_PER_TILE
 from npu.machine import verify
 
 RTL=[NPU/"float/npu_fp.sv",NPU/"float/npu_fp_tile.sv",NPU/"rtl/npu_decode.sv",
@@ -99,8 +100,9 @@ def run(out,binary,cores,dtype,prog,image,oracle):
     (out/"shared.bin").write_bytes(actual[:len(image)])
     require(actual==expected+init[len(image):],"RTL Shared mismatch")
     result.update(status="PASS",cores=cores,dtype=dtype,op_counts=dict(counts),
-                  fma=(counts["MMA.Z"]+counts["MMA"])*4096,
+                  fma=(counts["MMA.Z"]+counts["MMA"])*MAC_PER_TILE,
                   input_sha256=sha(out/"input.bin"),shared_sha256=sha(out/"shared.bin"),
+                  matrix_sha256=sha(out/"matrix.csv"),
                   checked_bytes=len(actual),program_sha256=[sha(out/"program"/f"c{i:02}.bin") for i in range(16)])
     write_json(out/"summary.json",result)
     print(out.name,result["cores"],result["issued"],result["cycles"],flush=True)
@@ -119,7 +121,7 @@ def main(args):
         reports.append(run(out/"square128",binary,cores,"fp16",load_programs(trial/"program"),
                            (trial/"input.bin").read_bytes(),(trial/"cmodel/shared.bin").read_bytes()))
     write_json(out/"summary.json",dict(status="PASS",scope="RTL GEMM path, synchronous clock, simulation memories",
-               local_block_capacity=64,shared_block_capacity=512,k_parallel=1,cores=cores,
+               local_block_capacity=64,shared_block_capacity=512,k_parallel=STAGES,mma_ii=MMA_II,cores=cores,
                lint_this_instance=(cores==1),rtl_sha256={f.name:sha(f) for f in RTL+[HERE/"array_tb.sv"]},cases=reports))
 
 

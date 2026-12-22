@@ -1,4 +1,4 @@
-"""NPU v0.2 conditional instruction timing, with 6x6 XY Mesh feedback."""
+"""NPU v0.3 timing for ordinary XY traffic and the native GEMM collective."""
 import argparse
 from array import array
 from collections import Counter
@@ -15,8 +15,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
-from npu import isa, machine
+from npu import isa, machine, tensor
 from npu.isa import require
+from npu.panel.isa import collective
 from npu.sim import meshsim as wire
 
 DEFAULT_BINARY = wire.DEFAULT_BINARY
@@ -42,8 +43,8 @@ class Profile:
     vlm_words: int = 4
     vp_lanes: int = 32
     sfu_lanes: int = 8
-    acc_latency: int = 4
-    mma_interval: int = 1
+    acc_latency: int = tensor.STAGES
+    mma_interval: int = tensor.MMA_II
 
     def __post_init__(self):
         require(all(type(v) is int for k, v in asdict(self).items() if k != "placement"),
@@ -57,7 +58,8 @@ class Profile:
                 "negative latency")
         require(min(self.vp_lanes, self.sfu_lanes, self.mma_interval, self.acc_latency) > 0,
                 "invalid execution profile")
-        require(self.acc_latency <= self.mma_interval*8, "exceeds 8 in-flight MMA slots")
+        require((self.acc_latency,self.mma_interval)==(tensor.STAGES,tensor.MMA_II),
+                "TensorCore requires 16 stages and II=1")
 
     @property
     def conversion(self):
@@ -208,6 +210,7 @@ def schedule(cores, p, delays, writer=None, identity=None):
     port = vlm_cycles(p.vlm_words)
     for core, (pcs, ops, dma) in enumerate(cores):
         front = drain = 0
+        matrix_writers = set()
         engines, ready, holds, tokens, busy = {}, {}, {}, {}, set()
         stall, stalls_op, counts, use = Counter(), Counter(), Counter(), Counter()
         for seq, pc in enumerate(pcs):
@@ -225,13 +228,19 @@ def schedule(cores, p, delays, writer=None, identity=None):
                     issue = raw
             if dst is not None:
                 waw, war = ready.get(dst, 0), holds.get(dst, 0)
-                if waw > issue:
+                # Fixed-order matrix writes to one tag may overlap. MOV
+                # writers use a different pipe and still need WAW protection.
+                if waw > issue and not (name == "MMA.Z" and dst in matrix_writers):
                     stall["WAW"] += waw-issue
                     issue = waw
                 if war > issue:
                     stall["WAR"] += war-issue
                     issue = war
-            read_len = nr*port
+            # Two dedicated full-width operand taps snapshot VLM at issue.
+            # Other units continue to share the ordinary VLM R/W port.
+            read_len = 0 if engine == "VMAT" else nr*port
+            if engine == "VMAT":
+                use["VMAT_VLM_READS"] += nr
             available = engines.get(engine, 0) - read_len
             if available > issue:
                 stall[engine] += available-issue
@@ -276,6 +285,10 @@ def schedule(cores, p, delays, writer=None, identity=None):
                 holds[r] = max(holds.get(r, 0), read_end)
             if dst is not None:
                 ready[dst] = end
+                if engine == "VMAT":
+                    matrix_writers.add(dst)
+                else:
+                    matrix_writers.discard(dst)
             drain = max(drain, end)
             stalls_op[name] += issue-front
             if writer:
@@ -315,6 +328,14 @@ def pressure(offers, paths, p):
 
 def estimate(programs, profile=Profile()):
     """Fast deterministic proxy for prevalidated programs. No subprocess or file I/O."""
+    if collective(programs):
+        from npu.panel.timing import predict
+        info,_ = predict(programs)
+        # Multicast and two-hop C returns use reserved hardware. A
+        # unicast XY link count or traffic profile is inapplicable here.
+        info.update(status="PREDICTED_RTL_EDGES", measurement="UNMEASURED", rounds=0,
+                    byte_hops=None)
+        return info
     cores, paths = prepare(programs, profile)
     offers, info = schedule(cores, profile, {})
     if paths:
@@ -340,6 +361,27 @@ def replay(program, out, mesh_binary=DEFAULT_BINARY, profile=Profile(), pause=Fa
     endpoint = check_geometry()
     programs = isa.load_programs(program)
     preflight = machine.verify(programs, shared_blocks)
+    if collective(programs):
+        from npu.panel.timing import predict
+        require(not pause, "AXI feedback pause is inapplicable to the reserved collective")
+        info,rows = predict(programs,shared_blocks,trace=True)
+        out = Path(out)
+        out.mkdir(parents=True,exist_ok=False)
+        wire.write_csv(out/"panel.csv","cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue",rows)
+        with (out/"trace.csv").open("w",newline="") as f:
+            writer=csv.writer(f,lineterminator="\n")
+            writer.writerow(("core","seq","pc","word"))
+            for z,rom in enumerate(programs):
+                for pc,word in enumerate(rom):
+                    writer.writerow((z,pc,pc,f"{word:016x}"))
+        identity=digest(out/"trace.csv")
+        for path in compare_trace:
+            require(digest(path)==identity, f"collective issue identity mismatch vs {path}")
+        info.update(abi=isa.ABI,status="PREDICTED_RTL_EDGES", measurement="UNMEASURED",
+                    shared_blocks=shared_blocks,trace_sha256=identity,rounds=0,byte_hops=None,
+                    compared_issue_traces=len(compare_trace),isa_sha256=isa.sha(isa.ISA_FILE))
+        isa.write_json(out/"summary.json",info)
+        return info
     cores, paths = prepare(programs, p)
     links = Counter()
     for path in paths.values():
@@ -383,7 +425,7 @@ def replay(program, out, mesh_binary=DEFAULT_BINARY, profile=Profile(), pause=Fa
     wire.write_csv(out/"adapter.csv", wire.ADAPTER_HEADER, evidence)
     hashes = {f"c{i:02d}.bin": hashlib.sha256(isa.pack(prog)).hexdigest()
               for i, prog in enumerate(programs)}
-    inputs = (isa.ISA_FILE, Path(wire.__file__),
+    inputs = (isa.ISA_FILE, Path(wire.__file__), Path(tensor.__file__),
               Path(isa.__file__), Path(machine.__file__), Path(__file__))
     sources = {str(path.relative_to(ROOT)): isa.sha(path) for path in inputs}
     info.update(status="HYBRID_ESTIMATE" if paths else "ANALYTICAL_ESTIMATE",

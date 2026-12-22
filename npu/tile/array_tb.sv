@@ -17,11 +17,30 @@ module array_tb #(parameter integer CORES=16);
     wire fault,idle,done;
     wire [35:0] read_fire,data_fire,ack_fire;
     reg [1023:0] shared[0:2047];
+    wire [4095:0] no_operand[0:CORES-1];
+    wire [8191:0] no_seed[0:CORES-1];
+    for(genvar z=0;z<CORES;z=z+1) begin
+        assign no_operand[z]=0;
+        assign no_seed[z]=0;
+    end
     npu_array #(.CORES(CORES)) dut(
+        .panel(1'b0),.step(1'b1),.inject(1'b0),.clear_sum(1'b0),
+        .panel_a(no_operand),.panel_b(no_operand),.partial_in(no_seed),
         .clk,.rst_n,.enable,.bf16(bf[0]),.shared_blocks(blocks[16:0]),.words,.insn,
         .pc,.seq,.issue,.halted,.conflict,.spm_fire,.decoded,.read_index(rd),.write_index(wr),
         .read_data,.write_data,.we,.fault,.idle,.done,.read_fire,.data_fire,.ack_fire);
+    // Passive taps only. Log every FP32 retirement before architectural reuse.
+    integer mfd;
     for (genvar i=0;i<CORES;i=i+1) begin
+        localparam integer NODE=7+6*(i/4)+(i%4);
+        wire wb=dut.tiles[NODE].core.tile.compute.result_valid;
+        wire [2:0] dst=dut.tiles[NODE].core.tile.compute.wb_dst;
+        wire [8191:0] value=dut.tiles[NODE].core.tile.compute.result;
+        wire [15:0] stages=dut.tiles[NODE].core.tile.compute.matrix.valid;
+        always @(posedge clk) if (rst_n && enable && wb) begin
+            if (done || ^{dst,value,stages}===1'bx) $fatal(1,"invalid or late writeback");
+            $fdisplay(mfd,"%0d,%0d,%0d,%04h,%02048h",cycles,i,dst,stages,value);
+        end
         assign words[i]=size[i];
         assign insn[i]=rom[i*256+pc[i]];
     end
@@ -39,6 +58,9 @@ module array_tb #(parameter integer CORES=16);
         $readmemh("rom.hex",rom);
         $readmemh("sizes.hex",size);
         $readmemh("shared.hex",shared);
+        mfd=$fopen("matrix.csv","w");
+        if (!mfd) $fatal(1,"cannot create matrix.csv");
+        $fdisplay(mfd,"cycle,core,acc,stages,fp32");
         fd=$fopen("issue.csv","w");
         $fdisplay(fd,"cycle,core,seq,pc,word");
         reqs=0; beats=0; acks=0; cycles=0; issued=0; conflicts=0; overlap=0; peak_issue=0;
@@ -78,7 +100,7 @@ module array_tb #(parameter integer CORES=16);
             if (done!==1 || idle!==1 || fault!==0 || |we || |issue || |read_fire || |data_fire || |ack_fire)
                 $fatal(1,"not drained");
         end
-        $fclose(fd);
+        $fclose(fd); $fclose(mfd);
         $writememh("out.hex",shared);
         $display("ARRAY_PASS cycles=%0d issued=%0d req=%0d data=%0d ack=%0d lsu=%0d scatter=%0d gather=%0d overlap=%0d conflicts=%0d peak_issue=%0d",
                  cycles,issued,reqs,beats,acks,lsu,scatter,gather,overlap,conflicts,peak_issue);

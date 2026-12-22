@@ -32,7 +32,7 @@ def main():
         expected=out/f"expected-{dtype}.bin"
         expected.write_bytes(word*256)
         dest=out/dtype
-        report=exp_check.run(out/"program",out/"input.bin",expected,dtype,dest,1,fixed_exp=True)
+        report=exp_check.run(out/"program",out/"input.bin",expected,dtype,dest,16,fixed_exp=True)
         require(report["status"]=="PASS" and report["exp_profile"]=="exp.q56.v1"
                 and report["shared_delta"]["different_lanes"]==0,"residual mismatch")
         observed=report["exp_diagnostics"]

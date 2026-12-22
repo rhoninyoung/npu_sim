@@ -32,6 +32,11 @@ def load_package(package):
         p=load_programs(folder)
         task.check(p)
         plan=Plan(**entry["plan"])
+        if plan.collective:
+            require(target=="explore" and len(g["nodes"])==1 and "rotation" not in entry
+                    and m.get("shared_layout")=="panel", "collective layout")
+        else:
+            require("shared_layout" not in m, "unexpected collective layout")
         if target!="explore":
             require(task.output.rows%16==task.output.cols%16==0 and max(map(len,p))<=256,"blocking capacity")
         if "rotation" in entry:

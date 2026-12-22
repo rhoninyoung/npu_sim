@@ -10,6 +10,9 @@ def verify(programs, blocks, readable=None, writable=None, outputs=None):
     only exists between launches. Within a core, unresolved DMA claims last until WAIT.
     """
     require(len(programs) == 16 and 1 <= blocks <= 65536, "launch dimensions")
+    from .panel.isa import collective, validate
+    if collective(programs):
+        return validate(programs, blocks, readable, writable, outputs)
     written, read, stats = {}, {}, []
     readable = range(blocks) if readable is None else readable
     writable = range(blocks) if writable is None else writable

@@ -3,11 +3,9 @@
 // per-core command streams. Stores/loads are visible at the accepting edge of
 // WAIT. Synthetic scheduling below is deliberately independent of CModel.
 module system_tb #(
-    parameter integer BLOCKS=1,
-    parameter integer K_PAR=1
+    parameter integer BLOCKS=1
 );
     import npu_fp::*;
-    localparam integer STEPS=16/K_PAR;
     reg clk,rst_n,enable,imem_valid,sink_ready;
     reg [16:0] words;
     reg [63:0] imem_word;
@@ -25,12 +23,16 @@ module system_tb #(
         .pc,.seq,.halted,.busy,.complete,.decoded,.issue_valid,.wait_stall,.operand_stall,.cause
     );
     reg in_bf16,in_valid,in_zero,out_ready;
-    reg [K_PAR*512-1:0] in_a,in_b;
+    reg [8191:0] in_a,in_b;
+    reg [2:0] in_dst;
+    wire [2:0] out_dst;
+    wire [7:0] pending;
     reg [8191:0] in_acc;
     wire in_ready,out_valid,out_bf16;
     wire [8191:0] out_acc;
     wire [4095:0] out_store;
-    npu_fp_tile #(.K_PAR(K_PAR)) tile(
+    npu_fp_tile tile(.advance(1'b1),.packed16(1'b0),
+        .in_dst,.out_dst,.pending,
         .clk,.rst_n,.in_bf16,.in_zero,.in_valid,.in_ready,.in_a,.in_b,.in_acc,
         .out_valid,.out_ready,.out_bf16,.out_acc,.out_store
     );
@@ -57,9 +59,8 @@ module system_tb #(
     reg [3:0] store,live;
     reg [4095:0] raw;
     reg [8191:0] value,src;
-    reg running,clear_acc;
-    reg [8191:0] left,right,seed;
-    integer dest,beat,origin,step,i,j,k,c,t,core_tick,limit;
+    integer origin[0:15];
+    integer step,i,j,c,t,core_tick,limit;
     integer issued,outputs,launches,dmas,beats,in_bubbles,out_stalls,waits,acc_stalls;
     integer op,d,a,b,l,s;
     integer trace,effects,mma,ram_out,vector_log;
@@ -118,12 +119,11 @@ module system_tb #(
                     effect("write_local",l);
                 end
                 32,33: begin
-                    if (running) $fatal(1,"MMA slot occupied");
-                    left=vlm[a]; right=vlm[b]; dest=d;
-                    clear_acc=(op==32); seed=clear_acc ? 8192'd0 : acc[d];
-                    if ((^left === 1'bx) || (^right === 1'bx) || (^seed === 1'bx))
-                        $fatal(1,"uninitialized matrix operand");
-                    running=1; beat=0; launches=launches+1; origin=seq;
+                    if (!in_ready) $fatal(1,"matrix stall ignored");
+                    in_a=vlm[a]; in_b=vlm[b]; in_dst=d;
+                    in_zero=(op==32); in_acc=in_zero ? 8192'd0 : acc[d];
+                    if (^{in_a,in_b,in_acc} === 1'bx) $fatal(1,"uninitialized matrix operand");
+                    in_valid=1; launches=launches+1;
                     effect("acc",d);
                 end
                 34: begin vlm[d]=acc[a]; effect("vlm",d); end
@@ -166,9 +166,9 @@ module system_tb #(
         in_a=0; in_b=0; in_acc=0; in_zero=0; imem_word=0;
         for (c=0;c<16;c=c+1) begin
             rst_n=0; enable=0; imem_valid=0; sink_ready=0; dma_done=0;
-            live=0; acc_pending=0; v_pending=0; running=0; in_valid=0; out_ready=0;
+            live=0; acc_pending=0; v_pending=0; in_valid=0; out_ready=0;
             vec_active=0; vec_dest=0; vec_ready=0; vec_request=0;
-            core_tick=0; beat=0; dest=0; clear_acc=0; seed=0;
+            core_tick=0; in_dst=0;
             words=lengths[c];
             for (i=0;i<16;i=i+1) vlm[i]='x;
             for (i=0;i<8;i=i+1) acc[i]='x;
@@ -177,27 +177,23 @@ module system_tb #(
                 if (busy !== live) $fatal(1,"DMA ownership mismatch");
                 imem_word=rom[c*65536+pc];
                 op=imem_word[63:56];
-                sink_ready=(core_tick+c)%7 != 0 && !(running && (op==32 || op==33))
-                           && !(vec_active && op>=48 && op<=63);
                 vec_request=0;
                 vec_ready=(core_tick+c)%4!=1;
                 v_pending=vec_active ? (16'b1<<vec_dest) : 0;
                 for (t=0;t<4;t=t+1) dma_done[t]=live[t] && due[t]==core_tick;
-                acc_pending=running ? (8'b1<<dest) : 0;
-                in_valid=running && beat<STEPS && ((core_tick+c)%9!=1);
                 out_ready=((core_tick+3*c)%5!=3);
-                if (running && beat<STEPS) begin
-                    if (!in_valid) in_bubbles=in_bubbles+1;
-                    in_zero=clear_acc; in_acc=seed;
-                    for (j=0;j<K_PAR;j=j+1) begin
-                        k=beat*K_PAR+j;
-                        for (i=0;i<16;i=i+1) begin
-                            in_a[32*(16*j+i)+:32]=left[32*(16*i+k)+:32];
-                            in_b[32*(16*j+i)+:32]=right[32*(16*k+i)+:32];
-                        end
+                in_valid=0;
+                #1;
+                acc_pending=op==32 ? 0 : pending;
+                // Synthetic backpressure is independent of matrix latency.
+                sink_ready=(core_tick+c)%7 != 0 && !(vec_active && op>=48 && op<=63);
+                if (op==32 || op==33) begin
+                    if (!in_ready || (core_tick+c)%9==1) begin
+                        in_bubbles=in_bubbles+1;
+                        sink_ready=0;
                     end
                 end
-                #2;
+                #1;
                 if (cause !== 0) $fatal(1,"core %d pc %d cause %d",c,pc,cause);
                 if (wait_stall) waits=waits+1;
                 if (operand_stall) begin
@@ -214,26 +210,28 @@ module system_tb #(
                     $fdisplay(vector_log,"%0d,%0d,%0d,%0d,%08h",
                               c,vec_origin,core_tick,vec_dest,vec_data[31:0]);
                 end
-                if (out_valid !== (running && beat==STEPS))
-                    $fatal(1,"tile output protocol");
                 if (out_valid && !out_ready) out_stalls=out_stalls+1;
                 if (out_valid && out_ready) begin
                     if (out_bf16 !== in_bf16 || ^out_acc === 1'bx || ^out_store === 1'bx)
                         $fatal(1,"tile output invalid");
-                    acc[dest]=out_acc; running=0; outputs=outputs+1;
+                    acc[out_dst]=out_acc; outputs=outputs+1;
                     $fdisplay(mma,"%0d,%0d,%0d,%0d,%08h,%04h",
-                              c,origin,core_tick,dest,out_acc[31:0],out_store[15:0]);
+                              c,origin[15],core_tick,out_dst,out_acc[31:0],out_store[15:0]);
                 end
-                if (in_valid && in_ready) begin beat=beat+1; beats=beats+1; end
                 if (issue_valid && sink_ready) execute;
+                if (in_ready) begin
+                    for (j=15;j>0;j=j-1) origin[j]=origin[j-1];
+                    origin[0]=seq;
+                    if (in_valid) beats=beats+1;
+                end
                 tick; core_tick=core_tick+1; step=step+1;
             end
-            if (!halted || |busy || |complete || |live || running || out_valid || vec_active || vec_response)
+            if (!halted || |busy || |complete || |live || |pending || out_valid || vec_active || vec_response)
                 $fatal(1,"timeout or incomplete core %0d",c);
             $display("CORE_DONE core=%0d cycles=%0d",c,core_tick);
         end
         if (vec_count!=vec_writes) $fatal(1,"missing vector result");
-        if (outputs!=launches || beats!=STEPS*outputs) $fatal(1,"missing matrix result");
+        if (outputs!=launches || beats!=outputs) $fatal(1,"missing matrix result");
         for (i=0;i<BLOCKS;i=i+1) begin
             if (^shared_ram[i] === 1'bx) $fatal(1,"invalid Shared data block %0d",i);
             $fdisplay(ram_out,"%01024h",shared_ram[i]);

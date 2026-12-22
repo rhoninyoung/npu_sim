@@ -59,7 +59,7 @@ class Timing(unittest.TestCase):
                 self.assertEqual(issue-front, int(t["stall"]))
                 self.assertGreaterEqual(issue, front)
                 self.assertGreater(end, issue)
-                self.assertEqual(issue+port*int(t["vlm_reads"]), int(t["exec_start"]))
+                self.assertEqual(issue+(0 if t["engine"]=="VMAT" else port*int(t["vlm_reads"])), int(t["exec_start"]))
                 occupied.update(range(issue, int(t["exec_start"])))
                 if t["wb_start"]:
                     wb = int(t["wb_start"])
@@ -102,6 +102,30 @@ class Timing(unittest.TestCase):
                         {"df_width": 64}, {"vlm_words": 3}, {"tdma_start": -1}):
             with self.assertRaises(ValueError):
                 timing.Profile(**profile)
+
+    def test_tensorcore(self):
+        p=single("VFIL 0,0\nVFIL 1,0\nLOOP 32,1\nMMA.Z 0,0,1\n"
+                 "MMA 0,1,0\nMMA 0,0,1\nSTS 0,0\nEXIT")
+        info,t,_=self.run_case(p)
+        matrix=[r for r in t if r["engine"]=="VMAT"]
+        first=int(matrix[0]["issue"])
+        self.assertEqual([int(r["issue"])-first for r in matrix], [*range(32),47,63])
+        self.assertEqual(int(t[-2]["issue"]), first+79)
+        self.assertTrue(all(int(r["end"])-int(r["issue"])==16 for r in matrix))
+        self.assertEqual(info["per_core"][0]["service"]["VMAT_VLM_READS"],68)
+        with self.assertRaises(ValueError):
+            timing.Profile(mma_interval=16)
+
+    def test_matrix_and_move_order(self):
+        # Only matrix-to-matrix overwrites share guaranteed retirement order.
+        p=single("VFIL 0,0\nV2ACC 2,0\nMMA.Z 2,0,0\nMMA.Z 2,0,0\n"
+                 "ACC2V 1,2\nMMA 2,0,0\nV2ACC 2,0\nEXIT")
+        _,t,_=self.run_case(p)
+        self.assertEqual(t[2]["issue"],t[1]["end"])
+        self.assertEqual(int(t[3]["issue"]),int(t[2]["issue"])+1)
+        self.assertEqual(t[4]["issue"],t[3]["end"])
+        self.assertEqual(t[6]["issue"],t[5]["end"])
+        self.assertEqual(t[7]["issue"],t[6]["end"])
 
     def test_alias_war_waw_raw(self):
         p = single("""VFIL 0,0

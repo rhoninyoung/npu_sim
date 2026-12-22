@@ -1,7 +1,10 @@
 `timescale 1ns/1ps
-module tile_tb #(parameter integer K_PAR=1, parameter integer FEEDBACK=0);
+module tile_tb #(parameter integer FEEDBACK=0);
     logic clk, rst_n, in_valid, in_bf16, in_zero, out_ready;
-    logic [K_PAR*512-1:0] in_a, in_b;
+    logic [8191:0] in_a, in_b;
+    wire [2:0] in_dst=3'd0;
+    wire [2:0] out_dst;
+    wire [7:0] pending;
     logic [8191:0] seed, exp_acc;
     logic [4095:0] exp_store;
     logic exp_ready, exp_valid, exp_bf16;
@@ -11,7 +14,7 @@ module tile_tb #(parameter integer K_PAR=1, parameter integer FEEDBACK=0);
     // 128³ continuous stream: the previous output feeds the next K16 tile.
     // No software-supplied accumulator value enters the DUT in that mode.
     wire [8191:0] in_acc = FEEDBACK ? out_acc : seed;
-    npu_fp_tile #(.K_PAR(K_PAR)) dut(.*);
+    npu_fp_tile dut(.advance(1'b1),.packed16(1'b0),.*);
     integer fd, trace_fd, i, j, n, outputs;
     initial begin
         fd = $fopen("tile.txt","r");
@@ -47,7 +50,7 @@ module tile_tb #(parameter integer K_PAR=1, parameter integer FEEDBACK=0);
             i=i+1;
         end
         $fclose(trace_fd);
-        $display("PASS K_PAR=%0d edges=%0d outputs=%0d",K_PAR,i,outputs);
+        $display("PASS K16 edges=%0d outputs=%0d",i,outputs);
         $finish;
     end
 endmodule

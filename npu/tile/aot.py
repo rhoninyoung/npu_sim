@@ -30,7 +30,9 @@ def main(root):
         xs=tuple((torch.randn(s,generator=gen)*0.5).to(dt) for s in ((64,48),(48,64)))
         ep=torch.export.export(Gemm(),xs,strict=True)
         torch.export.save(ep,out/"source.pt2")
-        m=compile_export(ep,out/"aot")
+        # Explicitly exercise the original XY-only Icarus fixture here.
+        # The default ROM-driven collective is tested by panel.native_check.
+        m=compile_export(ep,out/"aot",target="blocking-gemm")
         put_inputs(out/"inputs",m,xs)
         subprocess.run([sys.executable,"-S","-m","npu.execute",out/"aot",out/"inputs",out/"reference",
                         "--keep-images"],check=True,stdout=subprocess.PIPE)

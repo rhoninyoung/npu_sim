@@ -45,7 +45,7 @@ def main():
     for dtype,code in (("fp16",0x8001),("bf16",0xb380)):
         dest=out/dtype
         try:
-            exp_check.run(out/"program",out/"input.bin",out/"expected.bin",dtype,dest,1)
+            exp_check.run(out/"program",out/"input.bin",out/"expected.bin",dtype,dest,16)
         except ValueError as exc:
             if "experimental RTL / CModel mismatch" not in str(exc):
                 raise

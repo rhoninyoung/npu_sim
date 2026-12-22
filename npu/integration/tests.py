@@ -138,7 +138,7 @@ def corruption_test(root,rtl,dtype):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    parser.add_argument("--k-par",type=int,choices=(1,2,4,8,16),default=1)
+    parser.add_argument("--k-par",type=int,choices=(16,),default=16)
     args=parser.parse_args()
     dest=args.output.resolve()
     dest.mkdir(exist_ok=True,parents=True)
@@ -152,8 +152,7 @@ def main():
         result=check.execute(root/"program",root/"input.bin",root/"expected.bin",
                              dtype,root/"normal",args.k_par,model,rtl)
         require(result["matrix"]==4 and result["dma"]==9,"count mismatch")
-        if args.k_par==1:
-            require(result["acc_stalls"]>0,"missing matrix dependency")
+        require(result["acc_stalls"]>0,"missing matrix dependency")
         stats[dtype]={"cycles":result["cycles"], "acc_stalls":result["acc_stalls"],
                       "mismatched_output_bytes_after_injection":corruption_test(root,rtl,dtype)}
     unsupported=dest/"unsupported"

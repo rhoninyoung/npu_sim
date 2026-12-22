@@ -1,8 +1,8 @@
 {
-  "abi": "npu.v0.2",
+  "abi": "npu.v0.3",
   "word_bits": 64, "byte_order": "little",
-  "fields": {"op":[63,56],"d":[55,48],"a":[47,40],"b":[39,32],"l":[31,16],"s":[15,0],"imm":[31,0]},
-  "limits": {"t":[0,3],"v":[0,15],"c":[0,7],"l":[0,16383],"s":[0,65535],"cols":[1,16],"repeat":[2,65535],"span":[1,65535],"bits":[0,4294967295]},
+  "fields": {"op":[63,56],"d":[55,48],"a":[47,40],"b":[39,32],"l":[31,16],"s":[15,0],"imm":[31,0],"m":[47,32]},
+  "limits": {"t":[0,3],"v":[0,15],"c":[0,7],"l":[0,16383],"s":[0,65535],"cols":[1,16],"repeat":[2,65535],"span":[1,65535],"bits":[0,4294967295],"extent":[1,65535]},
   "ops":{
     "TDMA_LD":[1,"d:t","l:l","s:s"],
     "TDMA_ST":[2,"d:t","l:l","s:s"],
@@ -31,6 +31,7 @@
     "VCOL":[62,"d:v","a:v"],
     "VZERO_TAIL":[63,"d:v","a:v","b:cols"],
     "LOOP":[64,"l:repeat","s:span"],
+    "MMA.PANEL":[216,"m:extent","l:extent","s:extent"],
     "EXIT":[255]
   },
   "max_dynamic_instructions_per_core":1048576,
@@ -40,5 +41,5 @@
   "core_spm_bytes":8388608,
   "shared_spm_bytes":33554432,
   "numeric":"fp16 or bf16 launch dtype. 16 VLM slots of 16x16 FP32, 8 FP32 ACC slots. LDS expands, STS and VST RNE. MMA inputs RNE to launch dtype on use, increasing k FP32 fma. Lexical FP32 reductions. VRSQRT = 1.0f/sqrtf. VMAX/VMIN/VRMAX propagate NaN, max prefers +0 and min -0 for mixed zeros. Store NaN canonical.",
-  "rules":"All unused fields zero. Each DMA moves one 512-byte block. WAIT releases a completed token. LOOP repeats next span words repeat times total, no nested LOOP or EXIT inside, LOOP itself commits once. Exactly one final EXIT per core, count includes LOOP/EXIT. PC static word index, seq dynamic ordinal start 0. Source snapshots even if dst aliases. VROW broadcasts row0; VCOL broadcasts col0. VRMAX/VRSUM reduce first cols in each row, broadcast over 16 cols. VZERO_TAIL sets columns >=cols to +0. VFIL bitcast binary32."
+  "rules":"MMA.PANEL M,N,K is a PC0 collective followed by EXIT on all 16 cores. Dtype from launch. A|B|C tiled from block zero, M,N positive multiples of 64 and K padded with +0. Y=M/64 X=N/64 Q=ceil(K/16) require YX<=256 and max(Y,X)Q+2YX<=8192. Sequential K, FP32 fused, final RNE. EXIT waits for edge publication. All unused fields zero. Each DMA moves one 512-byte block. WAIT releases a completed token. LOOP repeats next span words repeat times total, no nested LOOP or EXIT inside, LOOP itself commits once. Exactly one final EXIT per core, count includes LOOP/EXIT. PC static word index, seq dynamic ordinal start 0. Source snapshots even if dst aliases. VROW broadcasts row0; VCOL broadcasts col0. VRMAX/VRSUM reduce first cols in each row, broadcast over 16 cols. VZERO_TAIL sets columns >=cols to +0. VFIL bitcast binary32."
 }

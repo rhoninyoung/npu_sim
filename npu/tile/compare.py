@@ -1,4 +1,4 @@
-"""Relate the blocking core edge trace to the exploratory profile, same ROM identity."""
+"""Relate the pipelined core edge trace to the exploratory profile, same ROM identity."""
 import argparse
 import csv
 from collections import defaultdict, Counter
@@ -41,7 +41,7 @@ def compare(root):
     for row in read_csv(square128/"issue.csv"):
         group[int(row["core"])].append(row)
     ordered=read_csv(trial/"sim/core.csv")
-    fixed={"LDS":32,"STS":16,"MMA":17,"MMA.Z":17}
+    fixed={"LDS":32,"STS":16}
     prior={}
     accounts=[Counter() for _ in range(16)]
     rows=[]
@@ -61,6 +61,8 @@ def compare(root):
         if gap:
             if op in ("LDS","STS"):
                 category="memory_or_wait" if r["op"]=="WAIT" else "memory_extra"
+            elif r["op"] in ("MMA","STS","EXIT"):
+                category="matrix_dependency"
             elif r["op"]=="WAIT":
                 category="wait_only"
             else:

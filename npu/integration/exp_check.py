@@ -95,6 +95,7 @@ def exp_stats(dest,dtype,count,flags):
 
 
 def run(program_dir,image,expected,dtype,dest,parallel,*,fixed_exp=False):
+    require(parallel==16, "fixed M16 N16 K16 pipeline")
     extras=exp_sources()
     programs=isa.load_programs(program_dir)
     size=image.stat().st_size
@@ -124,7 +125,7 @@ def run(program_dir,image,expected,dtype,dest,parallel,*,fixed_exp=False):
     bench=instrument(dest)
     sources=[*check.SOURCES[:-1],*extras,bench]
     invoke([tool("iverilog"),"-g2012","-DNPU_EXPERIMENTAL_EXP","-s","system_tb",f"-Psystem_tb.BLOCKS={blocks}",
-            f"-Psystem_tb.K_PAR={parallel}","-o","sim.vvp",*sources],dest,"rtl-build.log")
+            "-o","sim.vvp",*sources],dest,"rtl-build.log")
     limit=64*(1+max(c["dynamic"] for c in launch["cores"]))
     log=invoke([tool("vvp"),"sim.vvp",f"+BF={int(dtype=='bf16')}",f"+LIMIT={limit}"],dest,"system.log")
     marker=re.search(r"^SYSTEM_PASS (.+)$",log,re.M)
@@ -169,7 +170,7 @@ def main():
     parser.add_argument("expected_bin",type=Path)
     parser.add_argument("dtype",choices=("fp16","bf16"))
     parser.add_argument("out_dir",type=Path)
-    parser.add_argument("--k-par",type=int,choices=(1,2,4,8,16),default=1)
+    parser.add_argument("--k-par",type=int,choices=(16,),default=16)
     parser.add_argument("--fixed-exp",action="store_true",help="use exp.q56.v1 in CModel and require numeric equality")
     args=parser.parse_args()
     run(args.program_dir,args.input_bin,args.expected_bin,args.dtype,args.out_dir.resolve(),args.k_par,fixed_exp=args.fixed_exp)

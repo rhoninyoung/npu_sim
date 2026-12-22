@@ -123,7 +123,7 @@ def inspect(path, result, expect, bridge):
             require(pending==0,"pending reads")
     cycles=read_rows(path/"states.csv")
     require(len(cycles)==result["cycles"],"cycle coverage")
-    # The original blocking core can idle at a nonissue boundary only for WAIT.
+    # Distinguish WAIT from RAW and pipeline drain while the LSU is idle.
     issue=read_rows(path/"issue.csv")
     category=Counter()
     seq=0
@@ -142,10 +142,13 @@ def inspect(path, result, expect, bridge):
             seq+=1
         elif st==0:
             op,args=isa.decode(int(issue[seq]["word"],16))
-            require(op=="WAIT" and args[0] in tokens,"unexplained idle cycle")
-            category["wait_load" if tokens[args[0]]=="TDMA_LD" else "wait_store"]+=1
+            if op in ("MMA","STS","EXIT"):
+                category["matrix_wait"]+=1
+            else:
+                require(op=="WAIT" and args[0] in tokens,"unexplained idle cycle")
+                category["wait_load" if tokens[args[0]]=="TDMA_LD" else "wait_store"]+=1
         else:
-            category[{1:"lds",2:"sts",3:"matrix",4:"writeback"}[st]]+=1
+            category[{1:"lds",2:"sts"}[st]]+=1
     require(sum(category.values())==result["cycles"] and not tokens and seq==len(issue),"timeline")
     return dict(cycles_by_state=dict(category),verified_channels={k:len(v) for k,v in actual.items()},
                 events_sha256=sha(path/"events.csv"),issue_sha256=sha(path/"issue.csv"))
@@ -195,10 +198,10 @@ def run(out):
             case["ratio"]=round(base/case["cycles"],6)
             table.append([dt,name,case["cycles"],case["saved"],case["ratio"],case["conflicts"],
                           *[case["cycles_by_state"].get(key,0) for key in
-                            ("issue","lds","sts","matrix","writeback","wait_load","wait_store")]])
+                            ("issue","lds","sts","matrix_wait","wait_load","wait_store")]])
     with (out/"results.csv").open("w",newline="") as stream:
         w=csv.writer(stream)
-        w.writerow("dtype,variant,cycles,saved,ratio,conflicts,issue,lds,sts,matrix,writeback,wait_load,wait_store".split(","))
+        w.writerow("dtype,variant,cycles,saved,ratio,conflicts,issue,lds,sts,matrix_wait,wait_load,wait_store".split(","))
         w.writerows(table)
     sources=[*tile.RTL,tile.HERE/"array_tb.sv",Path(tile.__file__),PIPE,BRIDGE,TB,Path(__file__).resolve()]
     report=dict(status="PASS",measurement="UNMEASURED",hardware_correlation="NOT_RUN",

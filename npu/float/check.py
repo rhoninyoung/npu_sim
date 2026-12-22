@@ -114,99 +114,84 @@ def samples(oracle):
     return batch
 
 
-def stimulus(directory, batch, lanes, stress=True):
-    rng = random.Random(0x16216)
-    pending = None
-    beat = 0
+def stimulus(directory, batch, stress=True):
+    """Reference queue advances atomically unless the occupied tail is blocked."""
+    pipe = [None]*16
     cycles = completed = 0
-    steps = 16 // lanes
     with (directory / "tile.txt").open("w") as f:
         def cycle(item=None, reset=False, ready=True):
-            nonlocal pending, beat, cycles, completed
+            nonlocal pipe, cycles, completed
             valid = item is not None
-            can_accept = not reset and (pending is None or ready)
-            publish = not reset and pending is not None
+            can_accept = not reset and (pipe[0] is None or ready)
+            publish = not reset and pipe[0] is not None
+            mode, clear, left, right, bits = 0, 0, "0", "0", "0"
+            entering = None
             if valid:
-                bf, zero, a, b, seed, acc, store = item
-                krange = range(beat*lanes, (beat+1)*lanes)
-                left = pack([a[m*16+k] for k in krange for m in range(16)])
-                right = pack([b[k*16+n] for k in krange for n in range(16)])
-                bits = pack(seed) if beat == 0 else "0"
-                # Only the first transfer may set dtype or zero the accumulator.
-                mode = bf ^ int(beat != 0)
-                clear = zero ^ int(beat != 0)
-            else:
-                mode, clear, left, right, bits = 0, 0, "0", "0", "0"
-            expected = pending if publish else (0, "0", "0")
+                mode, clear, a, b, seed, acc, store = item
+                left, right, bits = pack(a), pack(b), pack(seed)
+                entering = mode, pack(acc), pack(store,4)
+            expected = pipe[0] if publish else (0,"0","0")
             print(int(not reset), int(valid), mode, clear, int(ready), left, right, bits,
                   int(can_accept), int(publish), *expected, file=f)
             cycles += 1
             if reset:
-                beat = 0
-                pending = None
-            if publish and ready:
-                pending = None
-                completed += 1
-            if can_accept and valid:
-                beat = (beat + 1) % steps
-                if beat == 0:
-                    pending = bf, pack(acc), pack(store, 4)
-                return True
-            return False
+                pipe = [None]*16
+            elif can_accept:
+                completed += int(publish)
+                pipe = pipe[1:] + [entering]
+            return valid and can_accept
 
         cycle(reset=True)
-        for idx, tile in enumerate(batch):
-            if stress and idx == 4:
-                for _ in range(3):
-                    cycle(tile, ready=False)
-            for _ in range(steps):
-                if stress and idx >= 5 and rng.randrange(4)==0:
-                    cycle(ready=bool(rng.getrandbits(1)))
-                while not cycle(tile, ready=not stress or idx < 5 or rng.randrange(3)!=0):
-                    pass
+        for idx,tile in enumerate(batch):
+            if stress and idx in (5,8):
+                cycle()
+            accepted=cycle(tile)
+            assert accepted
         if stress:
-            cycle(ready=False)
-        cycle()
-        cycle()
+            while pipe[0] is None:
+                cycle()
+            for _ in range(5):
+                accepted=cycle(batch[0],ready=False)
+                assert not accepted
+            cycle(batch[0])
+        while any(pipe):
+            cycle()
         if stress:
-            if steps > 1:
-                for _ in range(steps//2):
-                    cycle(batch[0])
-                cycle(reset=True)
-            for _ in range(steps):
-                cycle(batch[1])
+            # Flush a full, stalled pipe. No cancelled result may escape.
+            for i in range(16):
+                cycle(batch[i%len(batch)])
             cycle(ready=False)
-            cycle(reset=True, ready=False)
-            cycle()
-            for _ in range(steps):
-                cycle(batch[2])
-            cycle()
-            cycle()
-    assert completed == len(batch)+int(stress)
+            cycle(reset=True,ready=False)
+            cycle(batch[2])
+            while any(pipe):
+                cycle()
+        cycle()
+    assert completed == len(batch)+2*int(stress)
     return cycles, completed
 
 
-def tile_check(directory, batch, lanes, stress=True, feedback=False):
+def tile_check(directory, batch, stress=True, feedback=False):
     if feedback and stress:
         raise ValueError("feedback requires a continuous stream of K tiles")
     directory.mkdir(exist_ok=True)
-    cycles, outputs = stimulus(directory, batch, lanes, stress)
+    cycles, outputs = stimulus(directory, batch, stress)
     compile_sim(directory, "tile_tb", [PKG, TILE, SRC / "tile_tb.sv"],
-                f"-Ptile_tb.K_PAR={lanes}", f"-Ptile_tb.FEEDBACK={int(feedback)}")
-    simulate(directory, f"PASS K_PAR={lanes} edges={cycles} outputs={outputs}")
+                f"-Ptile_tb.FEEDBACK={int(feedback)}")
+    simulate(directory, f"PASS K16 edges={cycles} outputs={outputs}")
     with (directory / "trace.csv").open() as f:
         trace = list(csv.DictReader(f))
     seen = [int(r["cycle"]) for r in trace if r["out_valid"] == r["out_ready"] == "1"]
     assert len(seen)==outputs and len(trace)==cycles
-    steps = 16 // lanes
-    assert seen[:3] == [1+steps*i for i in (1,2,3)]
+    assert seen[:3] == ([22,23,24] if stress else [17,18,19])
     stalls = sum(r["out_valid"]=="1" and r["out_ready"]=="0" for r in trace)
     if stress:
         assert stalls >= 5
-    return {"k_parallel": lanes, "fma_instances": lanes*256, "edges": cycles,
-            "outputs": outputs, "fp32_and_store_lanes_checked": outputs*256,
-            "out_stall_cycles": stalls, "no_stall_first_three_result_edges": seen[:3],
-            "no_stall_ii_cycles": seen[1]-seen[0]}
+    else:
+        assert seen == list(range(17,17+outputs))
+    return {"k_parallel":16, "fma_instances":4096, "edges":cycles,
+            "outputs":outputs, "fp32_and_store_lanes_checked":outputs*256,
+            "out_stall_cycles":stalls, "first_three_result_edges":seen[:3],
+            "no_stall_ii_cycles":seen[1]-seen[0]}
 
 
 def negative_check(source):
@@ -230,7 +215,6 @@ def negative_check(source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--lanes", type=int, nargs="+", choices=(1,2,4,8,16), default=[1,16])
     parser.add_argument("--random-count", type=int, default=20000)
     args = parser.parse_args()
     if args.random_count < 0:
@@ -245,11 +229,11 @@ def main():
     results = {"status": "PASS", "abi": json.loads((ROOT / "npu/spec/isa.json").read_bytes())["abi"],
                "scope": "standalone FP16/BF16 16x16x16 RTL, no PPA or integrated core claim",
                "oracle": "C++17 std::fma, _Float16, integer BF16 RNE",
-               "lint": "Verilator -Wall K_PAR=1", "simulation": "Icarus",
+               "lint": "Verilator -Wall M16N16K16", "simulation": "Icarus",
                "scalar": scalar(out / "scalar", oracle, args.random_count)}
     batch = samples(oracle)
-    results["tiles"] = [tile_check(out / f"k{p}", batch, p) for p in args.lanes]
-    results["negative"] = negative_check(out / f"k{args.lanes[0]}")
+    results["tiles"] = [tile_check(out / "k16", batch)]
+    results["negative"] = negative_check(out / "k16")
     results["source_sha256"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in [PKG,TILE,SRC / "oracle.cpp",SRC / "scalar_tb.sv",
                                           SRC / "tile_tb.sv",Path(__file__)]}

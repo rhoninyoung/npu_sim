@@ -47,7 +47,7 @@ def main():
         expected=source+result+struct.pack("<H",0x4000)*256
         (root/"input.bin").write_bytes(source+bytes(1024))
         (root/"expected.bin").write_bytes(expected)
-        exp_check.run(out/"program",root/"input.bin",root/"expected.bin",dtype,root/"system",1)
+        exp_check.run(out/"program",root/"input.bin",root/"expected.bin",dtype,root/"system",16)
         damaged=bytearray(expected)
         damaged[1030]^=1
         delta=exp_check.difference(damaged,expected,dtype)

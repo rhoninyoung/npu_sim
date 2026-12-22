@@ -91,7 +91,7 @@ class Compiler(unittest.TestCase):
 
     def test_package_abi(self):
         manifest = self.go(*example("residual", "fp16"))
-        self.assertEqual(manifest["abi"], "npu.v0.2")
+        self.assertEqual(manifest["abi"], "npu.v0.3")
         package = self.path / "aot"
         manifest["abi"] = "foreign.v0.2"
         write_json(package / "manifest.json", manifest)

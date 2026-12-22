@@ -81,6 +81,7 @@ struct Insn {
         case 57: case 58: case 63: ok=d<16 && a<16 && b>=1 && b<=16 && !l && !s; break;
         case 59: ok=d<16 && !a && !b; break;
         case 64: ok=!d && !a && !b && l>=2 && s>=1; break;
+        case 216: ok=!d && (a || b) && l && s; break;
         case 255: ok=!d && !a && !b && !l && !s; break;
         }
         check(ok,"illegal opcode, operand or reserved bits");
@@ -117,7 +118,7 @@ class Core {
     std::array<std::optional<Pending>,4> dma{};
     std::array<std::optional<Fragment>,16> vlm{};
     std::array<std::optional<Fragment>,8> acc{};
-    std::ostream *effects;
+    std::ostream *effects, *matrix_trace;
     unsigned seq=0;
 
     void effect(const char *event, unsigned index) {
@@ -194,8 +195,54 @@ class Core {
                     auto& x=dest[m*tile+n];
                     x=std::fma(left[m*tile+k],right[k*tile+n],x);
                 }
+        // Optional full precision trace, including writes subsequently overwritten.
+        if (matrix_trace) {
+            auto& out=*matrix_trace;
+            out << id << ',' << seq << ',' << i.d << ',' << std::hex << std::setfill('0');
+            for (auto it=dest.rbegin(); it!=dest.rend(); ++it) {
+                uint32_t bits;
+                std::memcpy(&bits,&*it,sizeof(bits));
+                out << std::setw(8) << bits;
+            }
+            out << std::dec << '\n';
+        }
         acc[i.d]=dest;
         effect("acc",i.d);
+    }
+    // The architectural collective partitions C by (tile row, tile column).
+    // No assumption about the physical issue order, banking or panel size.
+    void panel(const Insn& i) {
+        const unsigned m=(i.a<<8)|i.b, n=i.l, q=(i.s+15)/16;
+        const unsigned y=m/64, x=n/64;
+        const unsigned bbase=4*y*q, cbase=bbase+4*x*q;
+        check(!(m%64 || n%64) && y*x<=256 && std::max(x,y)*q+2*x*y<=8192,
+              "MMA.PANEL dimensions");
+        check(cbase+16*y*x<=shared.size(),"MMA.PANEL Shared bounds");
+        auto load=[&](unsigned block, Fragment& values) {
+            owners[block].claim(id,false);
+            const auto& src=shared[block];
+            for(unsigned j=0;j<256;++j)
+                values[j]=expand(uint16_t(src[2*j] | (src[2*j+1]<<8)),half);
+        };
+        for(unsigned r=id/4;r<4*y;r+=4) for(unsigned c=id%4;c<4*x;c+=4) {
+            Fragment sum{}, a, b;
+            for(unsigned t=0;t<q;++t) {
+                load(r*q+t,a);
+                load(bbase+t*4*x+c,b);
+                for(unsigned h=0;h<16;++h)
+                    for(unsigned u=0;u<16;++u)
+                        for(unsigned v=0;v<16;++v)
+                            sum[16*u+v]=std::fma(a[16*u+h],b[16*h+v],sum[16*u+v]);
+            }
+            unsigned dst=cbase+r*4*x+c;
+            owners[dst].claim(id,true);
+            for(unsigned j=0;j<256;++j) {
+                auto bits=narrow(sum[j],half);
+                shared[dst][2*j]=uint8_t(bits);
+                shared[dst][2*j+1]=uint8_t(bits>>8);
+            }
+            effect("publish_shared",dst);
+        }
     }
     void vector(const Insn& i) {
         // Destination is committed only after all source reads, including transpose aliases.
@@ -258,6 +305,7 @@ class Core {
         case 32: case 33: matrix(i); break;
         case 34: vlm[i.d]=c(i.a); effect("vlm",i.d); break;
         case 35: acc[i.d]=v(i.a); effect("acc",i.d); break;
+        case 216: panel(i); break;
         case 64: effect("loop_trip_count",i.l); break;
         case 255:
             for (const auto& p:dma) check(!p,"undrained EXIT");
@@ -266,8 +314,9 @@ class Core {
         }
     }
 public:
-    Core(unsigned n,bool fp16,std::vector<Block>& mem,std::vector<Owner>& access,std::ostream *events):
-        id(n),half(fp16),shared(mem),owners(access),effects(events) {}
+    Core(unsigned n,bool fp16,std::vector<Block>& mem,std::vector<Owner>& access,std::ostream *events,
+         std::ostream *matrices):
+        id(n),half(fp16),shared(mem),owners(access),effects(events),matrix_trace(matrices) {}
     void execute(const std::vector<uint64_t>& rom, std::ostream *trace) {
         unsigned pc=0,start=0,end=0,left=0;
         while (pc<rom.size()) {
@@ -287,18 +336,27 @@ public:
 };
 
 void run(uint8_t *ram, size_t bytes, const ROMs& programs, bool fp16,
-         std::ostream *trace, std::ostream *effects) {
+         std::ostream *trace, std::ostream *effects, std::ostream *matrix_trace) {
     check(ram && bytes && bytes%tile_bytes==0 && bytes<=max_shared*tile_bytes,"RAM size");
     FloatEnvironment rounding;
     std::vector<Block> image(bytes/tile_bytes);
     std::memcpy(image.data(),ram,bytes);
     std::vector<Owner> owners(image.size());
     if (trace) *trace<<"core,seq,pc,word\n";
+    if (matrix_trace) *matrix_trace<<"core,seq,acc,fp32\n";
     if (effects) *effects<<"core,seq,event,index\n";
+    bool collective=false;
+    for (const auto& rom:programs)
+        for (auto word:rom) collective |= (word>>56)==216;
+    if (collective) {
+        for (const auto& rom:programs)
+            check(rom.size()==2 && rom==programs[0] && rom[0]>>56==216 &&
+                  rom[1]==(uint64_t(255)<<56),"MMA.PANEL rendezvous");
+    }
     for (unsigned id=0;id<16;++id) {
         try {
             validate_rom(programs[id]);
-            Core(id,fp16,image,owners,effects).execute(programs[id],trace);
+            Core(id,fp16,image,owners,effects,matrix_trace).execute(programs[id],trace);
         } catch (const std::exception& e) {
             throw std::runtime_error("core="+std::to_string(id)+" "+e.what());
         }
@@ -307,7 +365,7 @@ void run(uint8_t *ram, size_t bytes, const ROMs& programs, bool fp16,
 }
 } // namespace npu
 
-extern "C" const char *npu_abi(void) {return "npu.v0.2";}
+extern "C" const char *npu_abi(void) {return "npu.v0.3";}
 extern "C" const char *npu_exp_profile(void) {
 #if NPU_FIXED_EXP
     return "exp.q56.v1";

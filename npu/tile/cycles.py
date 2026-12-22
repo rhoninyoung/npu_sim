@@ -1,4 +1,4 @@
-"""Clock-step model of the blocking GEMM RTL. Runs from ROM alone, no data or trace inputs."""
+"""Clock-step model of the pipelined GEMM RTL. Runs from ROM alone, no data or trace inputs."""
 import argparse
 from collections import Counter,defaultdict
 import csv
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from ..isa import load_programs,expand,decode,require,write_json,sha
 from ..machine import verify
+from ..tensor import STAGES, ACC_SLOTS
 
 CORE=[7+(i//4)*6+i%4 for i in range(16)]
 SLICE=[6,12,18,24,11,17,23,29]
@@ -84,7 +85,7 @@ class Core:
         self.node=node
         self.instructions=[(pc,*decode(rom[pc])) for pc in expand(rom)]
         self.pos=0
-        self.continue_at=0
+        self.acc_ready=[0]*ACC_SLOTS
         self.complete=set()
         self.queued=[{},{}]
         self.pointer=[0,0]
@@ -133,13 +134,17 @@ class Core:
         mem=self.memory(write)
         # Issue only sees state at the beginning of this edge. Completion on
         # this edge cannot release a wait instruction until the next edge.
-        if cycle>=self.continue_at and self.local is None and self.pos<len(self.instructions):
+        if self.local is None and self.pos<len(self.instructions):
             pc,op,args=self.instructions[self.pos]
-            if op!="WAIT" or args[0] in self.complete:
+            # A result issued at t forwards directly at t+16. A new MMA.Z
+            # needs no seed and retires after every older writer of its slot.
+            ready = (self.acc_ready[args[0]] if op in ("MMA","STS") else
+                     max(self.acc_ready) if op=="EXIT" else 0)
+            if cycle>=ready and (op!="WAIT" or args[0] in self.complete):
                 self.log.append((cycle,self.pos,pc,op))
                 self.pos+=1
                 if op in ("MMA.Z","MMA"):
-                    self.continue_at=cycle+18
+                    self.acc_ready[args[0]]=cycle+STAGES
                 elif op in ("LDS","STS"):
                     self.local=(op,0)
                 elif op in ("TDMA_LD","TDMA_ST"):
@@ -148,7 +153,7 @@ class Core:
                 elif op=="WAIT":
                     self.complete.remove(args[0])
                 else:
-                    require(op in ("LOOP","EXIT"),"opcode outside blocking profile")
+                    require(op in ("LOOP","EXIT"),"opcode outside array profile")
         if 0 in mem:
             name,n=self.local
             self.local=None if n==15 else (name,n+1)
@@ -180,13 +185,19 @@ class Core:
 
 
 def simulate(programs,count,blocks,limit=12000):
-    require(1<=blocks<=512,"blocking target Shared capacity")
-    require(all(len(prog)<=256 for prog in programs),"blocking target ROM capacity")
+    from ..panel.isa import collective
+    if collective(programs):
+        from ..panel.timing import predict, instructions
+        require(count==16, "collective requires 16 cores")
+        info,_ = predict(programs,blocks)
+        return instructions(info["cycles"]),info
+    require(1<=blocks<=512,"array target Shared capacity")
+    require(all(len(prog)<=256 for prog in programs),"array target ROM capacity")
     for prog in programs:
         for word in prog:
             op,args=decode(word)
             if op in ("TDMA_LD","TDMA_ST","LDS","STS"):
-                require(args[1]<64,"blocking target local capacity")
+                require(args[1]<64,"array target local capacity")
     verify(programs,blocks)
     require(1<=count<=16 and all(len(p)==1 for p in programs[count:]),"disabled core has work")
     cores={n:Core(n,p) for n,p in zip(CORE[:count],programs)}
@@ -234,7 +245,29 @@ def simulate(programs,count,blocks,limit=12000):
 
 def write(program,blocks,count,out):
     out.mkdir(parents=True)
-    trace,info=simulate(load_programs(program),count,blocks)
+    programs=load_programs(program)
+    trace,info=simulate(programs,count,blocks)
+    if "edge" in info:
+        from ..panel.timing import predict
+        _,events=predict(programs,blocks,trace=True)
+        with (out/"panel.csv").open("w",newline="") as f:
+            writer=csv.writer(f)
+            writer.writerow("cycle,step,a,b,slot,zero,retire,dest,mask,addr,queue".split(","))
+            writer.writerows(events)
+    # Predict the retired tag and every valid bit solely from program timing.
+    with (out/"matrix.csv").open("w",newline="") as f:
+        w=csv.writer(f)
+        w.writerow(["cycle","core","seq","acc","stages"])
+        issues=[set() for _ in range(count)]
+        for tick,c,seq,pc,op in trace:
+            if op in ("MMA.Z","MMA"):
+                issues[c].add(tick)
+        for tick,c,seq,pc,op in trace:
+            if op in ("MMA.Z","MMA"):
+                dst=decode(programs[c][pc])[1][0]
+                edge=tick+STAGES
+                mask=sum(1<<k for k in range(STAGES) if edge-k-1 in issues[c])
+                w.writerow([edge,c,seq,dst,f"{mask:04x}"])
     with (out/"predicted.csv").open("w",newline="") as f:
         w=csv.writer(f)
         w.writerow(["cycle","core","seq","pc","op"])

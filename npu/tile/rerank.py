@@ -42,7 +42,7 @@ def main(root):
         runs=list(pool.map(exercise,programs.items()))
     require(len(set(r["output_sha256"] for r in runs))==1,"different numerical results")
     data=dict(status="PASS",grade="simulated RTL rising edges, no frequency or device measurement",
-              scope="one 128³ case on blocking GEMM subsystem",binary_sha256=sha(binary),runs=runs,
+              scope="one 128³ case on pipelined GEMM subsystem",binary_sha256=sha(binary),runs=runs,
               best_by_rtl=min(runs,key=lambda r:(r["rtl"],r["traffic"]))["name"],
               best_by_model=min(runs,key=lambda r:(r["model"],r["traffic"]))["name"])
     write_json(out/"summary.json",data)

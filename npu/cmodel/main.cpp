@@ -18,8 +18,9 @@ static std::vector<uint8_t> read(const fs::path& path, size_t unit, size_t limit
 
 int main(int argc, char **argv) {
     try {
-        if (argc!=5 || (std::string(argv[1])!="fp16" && std::string(argv[1])!="bf16"))
-            throw std::runtime_error("usage: npu-sim fp16|bf16 program_dir input.bin new_output_dir");
+        const bool log_matrix=argc==6 && std::string(argv[5])=="--matrix-trace";
+        if ((argc!=5 && !log_matrix) || (std::string(argv[1])!="fp16" && std::string(argv[1])!="bf16"))
+            throw std::runtime_error("usage: npu-sim fp16|bf16 program_dir input.bin new_output_dir [--matrix-trace]");
         npu::ROMs programs;
         for (unsigned i=0;i<16;++i) {
             auto binary=read(fs::path(argv[2])/("c"+std::to_string(i+100).substr(1)+".bin"),8,65536*8);
@@ -35,7 +36,14 @@ int main(int argc, char **argv) {
         std::ofstream trace(out/"trace.csv"), effects(out/"effects.csv");
         trace.exceptions(std::ios::failbit|std::ios::badbit);
         effects.exceptions(std::ios::failbit|std::ios::badbit);
-        npu::run(ram.data(),ram.size(),programs,std::string(argv[1])=="fp16",&trace,&effects);
+        std::ofstream matrix;
+        if (log_matrix) {
+            matrix.exceptions(std::ios::failbit|std::ios::badbit);
+            matrix.open(out/"matrix.csv");
+        }
+        npu::run(ram.data(),ram.size(),programs,std::string(argv[1])=="fp16",&trace,&effects,
+                 log_matrix ? &matrix : nullptr);
+        if (log_matrix) matrix.close();
         trace.close(); effects.close();
         std::ofstream image(out/"shared.tmp",std::ios::binary);
         image.exceptions(std::ios::failbit|std::ios::badbit);

@@ -148,7 +148,7 @@ def replay_tests(dest,sim,long_test):
         return check.replay(programs,run_dir,runtime,blocks,seed)
 
     programs = [parallel(c) for c in range(16)]
-    require({isa.decode(w)[0] for pr in programs for w in pr} == set(isa.OPS), "opcode coverage")
+    require({isa.decode(w)[0] for pr in programs for w in pr} == set(isa.OPS)-{"MMA.PANEL"}, "noncollective opcode coverage")
     stress = [run(f"seed{seed}",programs,seed=seed) for seed in (1,49,211,997)]
     require(len({row["trace_sha256"] for row in stress}) == 1, "stall schedule changed issue order")
     for key in ("wait_stall","operand_stall","sink_stall"):

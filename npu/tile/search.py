@@ -1,4 +1,4 @@
-"""Challenge BookSim finalists against the blocking physical core. Validate new winner in RTL."""
+"""Challenge BookSim finalists against the pipelined matrix core. Validate new winner in RTL."""
 import argparse
 import hashlib
 import json

@@ -1,4 +1,4 @@
-"""AOT schedule selection for the reduced-capacity, blocking RTL target."""
+"""AOT schedule selection for the reduced-capacity, pipelined RTL target."""
 import hashlib
 from .cycles import simulate
 from ..isa import require,pack

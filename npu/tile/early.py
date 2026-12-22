@@ -85,7 +85,7 @@ def main(root,mesh):
             reports[tag][kind]=dict(verification=row,booksim=linked["cycles"],rtl=hw["cycles"])
             print(tag,kind,hw["cycles"],linked["cycles"],flush=True)
     write_json(out/"summary.json",dict(status="PASS",cases=reports,rtl_sha256=sha(binary),
-               seed_tail=71931,measurement="UNMEASURED",scope="blocking 16-core GEMM only"))
+               seed_tail=71931,measurement="UNMEASURED",scope="pipelined 16-core GEMM only"))
 
 
 if __name__=="__main__":

@@ -8,6 +8,7 @@ from .ir import fuse_attention, optimize, place, tasks
 from .isa import ABI, ISA_FILE, require, emit_programs, sha, write_json
 from .kernels import Plan,generate
 from .oracle import pack_tensor
+from .panel.isa import eligible
 from .tune import search, summarize
 from .oplab.gate import NumericGate
 from .sim.replay import estimate
@@ -48,7 +49,10 @@ def compile_export(ep, dest, fuse=True, tune=True, attention=False, target="expl
     for i,(n,task) in enumerate(zip(g["nodes"],tasks(g,layout))):
         folder=path/f"k{i:03}"
         folder.mkdir()
-        if tune:
+        auto = tune and not blocking and len(g["nodes"])==1 and eligible(task)
+        if auto:
+            plan=Plan(collective=True)
+        elif tune:
             result=search(task,dtype=g["dtype"])
             write_json(folder/"selection.json",result)
             if blocking:
@@ -69,6 +73,10 @@ def compile_export(ep, dest, fuse=True, tune=True, attention=False, target="expl
         stats=task.check(programs)
         proof=NumericGate(task,g["dtype"])(programs)
         info=estimate(programs)
+        if auto:
+            manifest.update(predicted_rtl_edges=info["cycles"], cost=info["status"],
+                            shared_layout=info["placement"])
+            write_json(folder/"selection.json",dict(instruction="MMA.PANEL",admission=proof,**info))
         emit_programs(programs,folder/"program")
         hashes=[sha(folder/"program"/f"c{c:02}.bin") for c in range(16)]
         manifest["launches"].append(dict(output=n["name"],op=task.op,plan=vars(plan),

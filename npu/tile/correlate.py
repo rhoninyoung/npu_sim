@@ -2,8 +2,10 @@
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 from .cycles import write
+from ..tensor import STAGES
 from ..isa import sha,require,write_json,load_programs,decode
 
 
@@ -12,6 +14,8 @@ def check_identity(base,hw):
     require([sha(rom/f"c{i:02}.bin") for i in range(16)]==hw["program_sha256"],"ROM drift")
     require(hw["input_sha256"]==sha(base/"input.bin") and
             hw["shared_sha256"]==sha(base/"expected.bin")==sha(base/"shared.bin"),"image drift")
+    if "matrix_sha256" in hw:
+        require(sha(base/"matrix.csv")==hw["matrix_sha256"],"matrix trace drift")
     programs=load_programs(rom)
     with (base/"issue.csv").open() as f:
         for row in csv.DictReader(f):
@@ -30,12 +34,18 @@ def one(base,out,cores):
     require(len(predicted)==len(observed)==estimate["issued"],"issue count mismatch")
     for i,(a,b) in enumerate(zip(predicted,observed)):
         require(all(a[k]==b[k] for k in ("cycle","core","seq","pc")),f"event {i} differs in {base}: {a} vs {b}")
+    with (out/"matrix.csv").open() as f:
+        expected=[(int(r["cycle"]),int(r["core"]),int(r["acc"]),r["stages"]) for r in csv.DictReader(f)]
+    with (base/"matrix.csv").open() as f:
+        actual=sorted((int(r["cycle"]),int(r["core"]),int(r["acc"]),r["stages"]) for r in csv.DictReader(f))
+    require(expected==actual,"matrix writeback cycle, tag or valid mask mismatch")
     hw=json.loads((base/"summary.json").read_bytes())
     require(hw["status"]=="PASS" and hw["cores"]==cores,"missing functional proof")
     check_identity(base,hw)
     for key,n in estimate.items():
         require(n==hw[key],f"{base} {key} model={n} rtl={hw[key]}")
-    return dict(case=str(base.relative_to(out.parents[1])),cores=cores,**estimate,
+    return dict(case=os.path.relpath(base,out.parents[1]),cores=cores,**estimate,
+                matrix_writes=len(actual),latency=STAGES,
                 trace_sha256=sha(base/"issue.csv"),prediction_sha256=sha(out/"predicted.csv"))
 
 
@@ -53,14 +63,16 @@ def account(base,cycles):
             continue
         op,args=decode(int(row["word"],16))
         tick=int(row["cycle"])
-        field,fixed={"MMA":("matrix",17),"MMA.Z":("matrix",17),"LDS":("loads",32),
+        field,fixed={"LDS":("loads",32),
                      "STS":("stores",16)}.get(previous,("issue",0))
         costs[field]+=fixed
         gap=tick-last-1-fixed
-        require(gap>=0,"blocking interval")
+        require(gap>=0,"local memory interval")
         if op=="WAIT":
             kind=live.pop(args[0])
             costs["ambiguous" if previous in ("LDS","STS") else kind]+=gap
+        elif op in ("MMA","STS","EXIT") and previous not in ("LDS","STS"):
+            costs["matrix"]+=gap
         else:
             require(not gap or previous in ("LDS","STS"),"unexpected stalls")
             costs["memory"]+=gap
@@ -90,7 +102,7 @@ def main(root):
     require(len(rows)==14,"missing RTL cases")
     for row in rows:
         row["critical"]=account(root/row["case"],row["cycles"])
-    report=dict(status="PASS",scope="blocking npu_array only; valid GEMM programs; no VCS or device timing",
+    report=dict(status="PASS",scope="pipelined npu_array only; valid GEMM programs; no VCS or device timing",
                 compared_issues=sum(r["issued"] for r in rows),cycle_mismatches=0,rows=rows,
                 model_sha256=sha(Path(__file__).with_name("cycles.py")))
     write_json(out/"summary.json",report)
