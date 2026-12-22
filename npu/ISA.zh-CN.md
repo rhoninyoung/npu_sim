@@ -1,10 +1,10 @@
-# NPU 硅前 ISA V0.2
+# NPU 硅前 ISA V0.3
 
-通用指令集包含 28 条 64 位指令。软件和硬件共享 [字段定义](spec/isa.json)、[汇编器](isa.py)、[C++ 模型](cmodel/model.cpp) 和 [RTL 译码器](rtl/npu_decode.sv)。二进制包用 `npu.v0.2` 标识编码格式和操作语义，实验集群命令采用独立的译码器。
+通用指令集包含 29 条 64 位指令。软件和硬件共享 [字段定义](spec/isa.json)、[汇编器](isa.py)、[C++ 模型](cmodel/model.cpp) 和 [RTL 译码器](rtl/npu_decode.sv)。二进制包用 `npu.v0.3` 标识编码格式和操作语义，实验集群命令采用独立的译码器。
 
 ## 启动与状态
 
-一次启动选 FP16 或 BF16，同一数据解释适用于全部核。命令提交之前，加载器提供 16 段 ROM、每段字数、Shared 镜像与块数。不工作核也提交 EXIT。无跨启动的 VLM、ACC、Core SPM 或 token 存活约定。启动间以全部核 EXIT 且外部排空为可见性边界。V0.2 允许在软件预检通过后按核顺序模拟。该性质来自整次启动的所有权检查。
+一次启动选 FP16 或 BF16，同一数据解释适用于全部核。命令提交之前，加载器提供 16 段 ROM、每段字数、Shared 镜像与块数。不工作核也提交 EXIT。MMA.PANEL 采用全核共同提交。无跨启动的 VLM、ACC、Core SPM 或 token 存活约定。启动间以全部核 EXIT 且外部排空为可见性边界。V0.3 允许在软件预检通过后按核顺序模拟。该性质来自整次启动的所有权检查。
 
 | 对象 | 范围 | 语义 |
 |---|---|---|
@@ -37,9 +37,25 @@
 | 3D / 3E | VROW / VCOL d,a | 广播第 0 行到各行，或第 0 列到各列 |
 | 3F | VZERO_TAIL d,a,cols | 前 1…16 列保留，其余写 +0 |
 | 40 | LOOP repeat,span | 将后续 span 条静态指令总共执行 repeat 次。repeat 为 2…65535，span 为 1…65535。循环头计一次，不允许嵌套、越界或包含 EXIT |
+| D8 | MMA.PANEL M,N,K | 全核共同发射纯 GEMM，按 K 递增做 FP32 融合乘加，最终舍入并发布到 Shared |
 | FF | EXIT | 必须是唯一末字，不能带未释放 token。等在途计算排空 |
 
 所有指令先取完整源快照。未初始化、保留位非零、范围越界、非法别名、错误控制流均拒绝。循环没有隐式地址自增，适合重复固定指令片段。编译器对变址面板使用展开，过长 ROM 明确报错。
+
+[当前矩阵实现](tile/compute.md) 采用 M16×N16×K16 3D TensorCore。独立的 MMA.Z 或 MMA 最小发射间隔为 1 拍，依赖同一个 ACC 结果的后继最早在 16 拍后取值。该时序用于微架构和调度验证，原有 V0.2 的 28 条指令保持编码和数值次序。
+
+### V0.3 原生 MMA.PANEL
+
+`0xD8` 后的 d 字段保留为 0，位 47..32、31..16、15..0 分别编码 M、N、K，单位为元素。精度由启动指定。16 份 ROM 各有相同的两条指令。首字为该集体操作，第二字为 EXIT。它占用全部核，PC 前进后等最后一笔 C 被边缘 Shared 接受才能发射 EXIT。PC、长度或内容不匹配的发射请求不能启动面板读取。合法性检查见[软件预检](panel/isa.py)、[C++](cmodel/model.cpp) 和 [RTL](tile/npu_isa_array.sv)。
+
+```text
+MMA.PANEL 512, 512, 512
+EXIT
+```
+
+A、B、C 从 Shared 逻辑块 0 开始连续排放，均为行主序 16×16 块。M、N 为正的 64 倍数。K 在 1 到 65,535 之间，两输入在 K 方向按 16 补 +0。令 Y=M/64、X=N/64、Q=ceil(K/16)，要求 YX≤256 且 max(Y,X)Q+2YX≤8192。核 z=4i+j 负责块行模 4 为 i、块列模 4 为 j 的 C。每个输出从 +0 开始，K16 之间保留 FP32 部分和，最后以启动精度舍入。内部部分和和结果队列不占用软件可见的 ACC。程序不含跨核部分和归约。
+
+面板大小、双缓冲和回写速率由微架构决定。旧 [D8 独立描述符](spec/panel.json) 使用非零 d 字段，不可当作新 ROM。V0.2 的 AOT 包需要重新编译，避免旧加载器把集体操作交给不支持它的执行器。默认选择、物理布局与测量见[原生 GEMM 验证](../docs/native-gemm.zh-CN.md)。
 
 ## 数值契约与误差
 
@@ -50,7 +66,7 @@
 
 ## C-Model 接口
 
-[npu.h](cmodel/npu.h) 提供 C ABI。用 `npu_abi()` 查询接口版本，用 `npu_exp_profile()` 查询指数运算配置，再调用 `npu_run()` 启动计算。加载器要求程序包声明的 ABI 和 ISA 摘要与当前实现一致。调用者提供可写 RAM、字节数、按核串接的宿主序 uint64_t 数组、总字数、16 个 uint32_t 长度、dtype 编号及可选诊断缓冲区。FP16 为 0，BF16 为 1。返回 0 成功，非零失败。ROM 文件按小端解析。调用方负责真实分配长度、指针有效性及缓冲区不重叠。CLI 的 trace.csv 记录 core、seq、pc、word，effects.csv 记录数据去向和可见性事件，shared.bin 仅在启动成功后发布。程序出错可能留下部分诊断日志。
+[npu.h](cmodel/npu.h) 提供 C ABI。用 `npu_abi()` 查询接口版本，用 `npu_exp_profile()` 查询指数运算配置，再调用 `npu_run()` 启动计算。加载器要求程序包声明的 ABI 和 ISA 摘要与当前实现一致。调用者提供可写 RAM、字节数、按核串接的宿主序 uint64_t 数组、总字数、16 个 uint32_t 长度、dtype 编号及可选诊断缓冲区。FP16 为 0，BF16 为 1。返回 0 成功，非零失败。ROM 文件按小端解析。调用方负责真实分配长度、指针有效性及缓冲区不重叠。CLI 的 trace.csv 记录 core、seq、pc、word，effects.csv 记录数据去向和可见性事件，可选参数 `--matrix-trace` 在 matrix.csv 记录每条 MMA.Z 和 MMA 的 256 个 FP32 结果。MMA.PANEL 使用 effects.csv 记录 C 的发布块，shared.bin 仅在启动成功后发布。程序出错可能留下部分诊断日志。
 
 ```sh
 work=$(mktemp -d)
