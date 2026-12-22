@@ -101,6 +101,10 @@ module npu_fp_tile #(parameter bit REFERENCE=0,
         reg [46:0] c4[0:15][0:255];
         reg [39:0] c5[0:15][0:255];
         reg [37:0] c6[0:15][0:255];
+        // Count advances including issue. After 9 + 7*k advances, p8[k]
+        // and the matching seed or partial[k-1] are both ready for c1.
+        // Each ordered FP32 update takes seven more advances, so the last
+        // result takes 9 + 16*7 = 121. A stall must freeze both paths.
         always @(posedge clk) if (in_ready) begin
             if (in_valid) seed[0]<=in_zero ? 8192'd0:in_acc;
             for (integer j=1;j<9;j=j+1)

@@ -132,6 +132,11 @@ module panel_array #(
                 mt<=m;nt<=n;kt<=k;rr<=r;cc<=c;
                 // One K step has no recurrence. Space full bursts by 32
                 // edges so the two-beat return cannot overflow the FIFO.
+                // For repeated K, 121 advances fit seven 4x4 panels (112
+                // groups) or four 5x5 panels (100 groups). Above those
+                // counts, extend the window by 7 or 4 VLM slots, respectively,
+                // to fit one more panel without changing the FMA latency.
+                // Keep these thresholds in sync with panel/timing.py geometry().
                 period<=!NATIVE ? mx(16,mx(r*c,4*mx(r,c))) : k==1 ? 32 :
                         r*c==16 && m*n>112 ? 128 : r*c==25 && m*n>100 ? 125 : LAT;
                 rp<=1;cp<=0;ry0<=0;rx0<=0;cy0<=0;cx0<=0;
@@ -249,6 +254,8 @@ module panel_array #(
             wb[0]<={issue,ending,slot};
             for(integer h=1;h<LAT;h=h+1) wb[h]<=wb[h-1];
             if(!direct) begin
+                // Wrap after period-LAT advances, including bubbles. The
+                // tag and its VLM sum must return at the same phase of K+1.
                 delayed[pos]<=previous;
                 pos<=32'(pos)+LAT+1==period ? 0:pos+1'b1;
             end

@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// NPU v0.2. Integer logic only. bf=1 selects bfloat16, bf=0 binary16.
+// Shared integer datapath. bf=1 selects bfloat16, bf=0 binary16.
 // RNE only. Subnormals preserved. All NaNs canonical positive quiet.
 // Pure combinational primitives. The matrix registers each physical cut in npu_fp_tile.
 package npu_fp;
@@ -242,6 +242,9 @@ package npu_fp;
             normalize_p={flags,ex<{4'd0,sh} ? 9'd0:ex-{4'd0,sh},mant<<sh};
         end
     endfunction
+    // normalize_p placed the leading one at bit 21 (weight 2) and
+    // subtracted the left shift from the sum of two biased exponents.
+    // Remove one bias and account for that bit's weight: ex - 127 + 1.
     function automatic [44:0] clamp_p(input logic [34:0] v);
         logic s,n,i,z;
         logic [8:0] ex;
@@ -249,6 +252,8 @@ package npu_fp;
         logic [4:0] d;
         begin
             {s,n,i,z,ex,mant}=v;
+            // Below exponent 1, shift right by 127-ex. Saturating at 31
+            // still preserves any nonzero 28-bit operand as a sticky bit.
             d=ex>=127 ? 0:ex<=96 ? 31:5'd31-ex[4:0];
             clamp_p={s,n,i,z || ex<127 ? 9'd1:ex-9'd126,{mant,6'd0},d};
         end
@@ -302,6 +307,8 @@ package npu_fp;
         logic [28:0] mag,tmp;
         begin
             {n,i,s,sub,lz,ex,mag}=v;
+            // Bit 28 is the carry position, so the new exponent is ex+1-sh.
+            // Stop at exponent 1 and let round_c detect a missing hidden bit.
             sh={4'd0,lz}>ex ? ex[4:0]:lz;
             tmp=mag<<sh;
             normalize_c={n,i,s && (i || !sub || |mag),ex+9'd1-{4'd0,sh},
