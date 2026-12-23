@@ -23,6 +23,7 @@ from ..tile.cycles import simulate
 from .check import CASES, match, sources
 from .isa import collective
 from .timing import predict
+from .protocol import images
 
 CASES_NATIVE = dict(CASES, wrap=(512,512,32), fringe=(448,320,113), single=(64,64,1),
                     asymmetric=(128,576,128), cartesian=(256,256,128),
@@ -185,7 +186,7 @@ def main(root,archive=None):
     root.mkdir(parents=True)
     def fingerprint():
         return {**sources(),**{p:sha(p) for p in ("npu/sim/replay.py","npu/sim/meshsim.py",
-                "npu/tile/aot.py","npu/panel/isa_check.cpp","npu/panel/native_check.py")}}
+                "npu/tile/aot.py","npu/panel/isa_check.cpp","npu/panel/native_check.py","npu/panel/protocol.py")}}
     before=fingerprint()
     subprocess.run(["bash","npu/panel/build_isa.sh",root/"obj"],check=True)
     exe=root/"obj/Vnpu_isa_array"
@@ -216,6 +217,7 @@ def main(root,archive=None):
         alternatives=[job.result() for job in narrow]
     exact=[cancellation(root,exe,dt,split) for dt in ("fp16","bf16") for split in (False,True)]
     rejected=negative(root,exe)
+    image_cases=images(root/"images",exe)
     require(before==fingerprint(),"source changed during test")
     for a,b in zip(results[::2],results[1::2]):
         require(a["cycles"]==b["cycles"],"dtype schedule")
@@ -237,7 +239,7 @@ def main(root,archive=None):
             writer.writeheader()
             writer.writerows(profile)
     summary=dict(status="PASS",abi=ABI,rom_cases=len(results),collectives=sum("edge" in x for x in results),
-                 rejected=rejected,reset_pause=len(pauses),cancellation=len(exact),paired=paired,
+                 rejected=rejected,image_cases=image_cases,reset_pause=len(pauses),cancellation=len(exact),paired=paired,
                  narrow=len(alternatives),rtl_clocks=sum(x["cycles"] for x in results+pauses+exact+alternatives),
                  profile=sha(root/"profile.csv"),half_profile=sha(root/"half.csv"))
     write_json(root/"summary.json",dict(**summary,sources=before,rtl=sha(exe),half_rtl=sha(half)))

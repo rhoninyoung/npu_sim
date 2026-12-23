@@ -81,8 +81,16 @@ int main(int argc,char** argv) try {
         int r=block/(4*x),c=block%(4*x),p=r%4+4*((c%4)>=2);
         return 8192*p+8190-2*((r/4)*x+c/4)+int(c%4==1||c%4==2);
     };
+    // A D8 launch owns only its packed prefix. Spare logical blocks do
+    // not have C coordinates and must survive the round trip untouched.
+    int mapped=size/512;
+    if(panel) {
+        uint64_t used=4ULL*(x+y)*q+16ULL*x*y;
+        check(used<=unsigned(mapped),"short collective image");
+        mapped=int(used);
+    }
     vector<int> logical(65536,-1);
-    for(int b=0;b<size/512;++b) {
+    for(int b=0;b<mapped;++b) {
         int a=address(b);
         check(logical.at(a)==-1,"alias");
         logical[a]=b;
@@ -164,7 +172,7 @@ int main(int argc,char** argv) try {
         check(!d.issued&&!d.rd&&!d.we&&!d.wr&&!d.retire&&!d.busy,"not drained");
         edge(d);
     }
-    for(int b=0;b<size/512;++b) memcpy(&image[b*512],&mem[address(b)*512],512);
+    for(int b=0;b<mapped;++b) memcpy(&image[b*512],&mem[address(b)*512],512);
     ofstream data(out+"/result.bin",ios::binary);
     check(bool(data.write(image.data(),size)),"output");
     cout<<t<<'\n';d.final();
