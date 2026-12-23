@@ -154,6 +154,20 @@ def replay_tests(dest,sim,long_test):
     for key in ("wait_stall","operand_stall","sink_stall"):
         require(all(row[key]>0 for row in stress), f"no {key}")
     require(len({row["cycles"] for row in stress})>1, "insufficient timing variation")
+    # The decoder recognizes D8. This standalone controller cannot guarantee
+    # simultaneous acceptance or observe the last edge store. Never report PASS.
+    panel = [[encode("MMA.PANEL",64,64,16),EXIT] for _ in range(16)]
+    check.machine.verify(panel,24)
+    try:
+        run("collective",panel,blocks=24,seed=32771)
+    except ValueError:
+        folder=dest/"collective"
+        log=(folder/"replay.log").read_text()
+        require("TRAP mask=ffff" in log and log.count("cause=3")==16 and
+                "REPLAY_PASS" not in log, "standalone D8 rejection")
+        require(len((folder/"timeline.csv").read_text().splitlines())==1,"partial D8 issue")
+    else:
+        raise ValueError("unqualified D8 PASS")
     idle = [[EXIT] for _ in range(15)]
     traps = {}
     for label, cause, bad in bad_programs():
@@ -188,7 +202,7 @@ def replay_tests(dest,sim,long_test):
         max_static = (fill*4096)[:-1]+[EXIT]
         max_count = [encode("LOOP",65535,1),*fill[:1],EXIT]
         long_results = run("max_static_repeat",[max_static,max_count]+idle[1:])
-    return dict(stress=stress,trap_causes=traps,software_cross_core_rejections=3,
+    return dict(stress=stress,collective="REJECTED_UNSUPPORTED",trap_causes=traps,software_cross_core_rejections=3,
                 projected_limit_rejections=1,long=long_results)
 
 

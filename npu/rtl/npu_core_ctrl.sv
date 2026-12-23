@@ -4,7 +4,9 @@
 // pending destination masks from the following cycle until data is consumable.
 // Local writes are blocking: sink_ready must prevent early local consumers.
 module npu_core_ctrl #(
-    parameter [19:0] LAST_SEQ = 20'hfffff
+    parameter [19:0] LAST_SEQ = 20'hfffff,
+    // Only a parent with a rendezvous and a publication barrier may issue D8.
+    parameter bit COLLECTIVE = 0
 ) (
     input wire clk, rst_n, enable, cancel,
     input wire [16:0] words, shared_blocks,
@@ -74,7 +76,7 @@ module npu_core_ctrl #(
                    |(dma_done & (~busy | complete)) ? 1 :
                    active && descriptor_error ? 2 :
                    !sample ? 0 :
-                   bad_format ? 3 :
+                   bad_format || (op == 8'hd8 && !COLLECTIVE) ? 3 :
                    flow_error ? 4 :
                    seq == LAST_SEQ && op != EXIT_T ? 5 :
                    dma && {1'b0,s} >= shared_blocks ? 6 :

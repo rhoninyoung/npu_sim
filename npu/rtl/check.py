@@ -1,4 +1,4 @@
-"""Run NPU v0.2 control RTL and compare its issue sequence against the ISA."""
+"""Run NPU v0.3 noncollective control RTL and compare its issue sequence against the ISA."""
 import argparse
 import csv
 import json

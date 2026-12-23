@@ -56,7 +56,7 @@ module npu_compute #(parameter bit COLLECTIVE=0, REFERENCE=0) (
     wire [2:0] wb_dst;
     wire [8191:0] result;
     wire [8191:0] seed=result_valid && wb_dst==vd[2:0] ? result : acc[vd[2:0]];
-    npu_core_ctrl ctrl(
+    npu_core_ctrl #(.COLLECTIVE(COLLECTIVE)) ctrl(
         .clk,.rst_n,.enable,.cancel(fault),.words,.shared_blocks,
         .imem_valid(fetch),.imem_word,.dma_done,.v_pending(16'd0),.acc_pending(hazards),
         .sink_ready(fetch),.pc,.seq,.halted,.busy(unused_busy),.complete(unused_complete),
