@@ -33,6 +33,12 @@ def router_checks(out):
         require(not run.returncode and run.stdout.strip()==f"PASS width={width} cases=800 drained=6000",
                 run.stdout+run.stderr)
         cases[str(width)]=800
+    subprocess.run(["iverilog","-g2012","-s","routes_tb","-o","routes.vvp",HERE/"npu_xy.sv",
+                    HERE/"npu_df.sv",HERE/"routes_tb.sv"],cwd=out,check=True)
+    routes=subprocess.run(["vvp","routes.vvp"],cwd=out,text=True,capture_output=True,timeout=60)
+    (out/"routes.log").write_text(routes.stdout+routes.stderr)
+    require(not routes.returncode and routes.stdout.strip()=="PASS routes=1296",
+            routes.stdout+routes.stderr)
     return cases
 
 
@@ -91,8 +97,9 @@ def test(out):
     faults=subprocess.run(["vvp","fault.vvp"],text=True,capture_output=True,cwd=out,timeout=30)
     (out/"fault.log").write_text(faults.stdout+faults.stderr)
     require(faults.returncode==0 and "FAULT_PASS cases=5" in faults.stdout,faults.stdout+faults.stderr)
-    sources.extend((negative,HERE/"router_tb.sv"))
-    report=dict(status="PASS",router_cases=router_cases,malformed_cases=5,drain="all routers and endpoints empty",cores=16,routers_per_plane=36,planes=3,requests=256,responses=256,
+    sources.extend((negative,HERE/"router_tb.sv",HERE/"routes_tb.sv"))
+    report=dict(status="PASS",router_cases=router_cases,isolated_routes=1296,malformed_cases=5,
+                drain="all routers and endpoints empty",cores=16,routers_per_plane=36,planes=3,requests=256,responses=256,
                 data_beats=2048,bytes=2048*128,issues=sum(map(len,rom)),tb_cycles=int(match[1]),
                 wait_core_cycles=int(match[2]),cycles_all_64_tokens_live=int(match[3]),
                 checked_shared_bytes=len(expected),checked_private_bytes=len(private),

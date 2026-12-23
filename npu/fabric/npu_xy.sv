@@ -8,17 +8,18 @@ module npu_xy #(parameter int NODE=0, W=1052) (
     output wire [4:0] ov, input wire [4:0] downstream,
     output wire [W-1:0] data_o [0:4], output wire empty
 );
-    localparam int X=NODE%6,Y=NODE/6;
+    localparam int X=NODE%6;
     function automatic logic [2:0] port_for(input logic [5:0] id);
-        integer x,y;
+        logic [5:0] x;
         begin
-            x=int'(id)%6; y=int'(id)/6;
-            port_for=x<X ? 1 : x>X ? 2 : y<Y ? 3 : y>Y ? 4 : 0;
+            // IDs run left to right. In our column their order is the row order.
+            x=id % 6'd6;
+            port_for=int'(x)<X ? 1 : int'(x)>X ? 2 :
+                     int'(id)<NODE ? 3 : int'(id)>NODE ? 4 : 0;
         end
     endfunction
     reg [W-1:0] head [0:4], tail [0:4];
     reg [1:0] count [0:4];
-    reg [2:0] start [0:4];
     wire [2:0] dest [0:4];
     wire [4:0] grant [0:4];
     assign empty=!(|{count[0],count[1],count[2],count[3],count[4]});
@@ -42,29 +43,30 @@ module npu_xy #(parameter int NODE=0, W=1052) (
                 end
             end
         end
-        reg [4:0] selected;
-        reg [2:0] winner;
-        integer i;
-        // Start the search at the current grant on backpressure. New contenders
-        // cannot take the output until this beat is accepted.
-        always @* begin
-            selected=0;
-            winner=0;
-            for (integer n=0;n<5;n=n+1) begin
-                i=int'(start[p])+n;
-                if (i>=5) i=i-5;
-                if (selected==0 && count[i]!=0 && dest[i]==p) begin
-                    selected[i]=1'b1;
-                    winner=i[2:0];
-                end
-            end
+        // The one-hot pointer includes the first eligible input. Try the
+        // suffix first, then wrap. Isolate the lowest set bit in either case.
+        reg [4:0] start;
+        wire [4:0] requests;
+        for (genvar i=0;i<5;i++) begin : inputs
+            assign requests[i]=count[i]!=0 && dest[i]==p;
         end
+        wire [4:0] suffix=requests & ~(start-5'd1);
+        wire [4:0] candidates=|suffix ? suffix : requests;
+        wire [4:0] selected=candidates & -candidates;
         assign grant[p]=rst_n ? selected : 0;
-        assign ov[p]=rst_n && |selected;
-        assign data_o[p]=head[winner];
+        assign ov[p]=rst_n && |requests;
+
+        // Select the payload directly with the grant. A blocked output
+        // reselects the same head even if a higher priority request arrives.
+        reg [W-1:0] payload;
+        always @* begin
+            payload='0;
+            for (integer i=0;i<5;i++) payload=payload | (head[i] & {W{selected[i]}});
+        end
+        assign data_o[p]=payload;
         always @(posedge clk) begin
-            if (!rst_n) start[p]<=0;
-            else if (ov[p]) start[p]<=downstream[p] ? (winner==4 ? 0 : winner+1'b1) : winner;
+            if (!rst_n) start<=5'b00001;
+            else if (ov[p]) start<=downstream[p] ? {selected[3:0],selected[4]} : selected;
         end
     end
 endmodule
