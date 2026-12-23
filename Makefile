@@ -8,7 +8,7 @@ export NPU_BUILD NPU_PYTHON NPU_MESHSIM
 export PYTHONDONTWRITEBYTECODE := 1
 export PATH := $(dir $(NPU_PYTHON)):$(CURDIR)/.local/tools/icarus-verilog/13.0/bin:$(CURDIR)/.local/tools/verilator/5.054/bin:$(PATH)
 
-.PHONY: build setup k16 test demo rtl tensor mixed-array panel isa-gemm operators distributed stream network qualification
+.PHONY: build setup k16 test demo rtl tensor local-sta mixed-array panel isa-gemm operators distributed stream network qualification
 build:
 	@test -x "$(NPU_PYTHON)" || { echo "Run make setup first or set NPU_PYTHON."; exit 1; }
 	cmake -S . -B "$(NPU_BUILD)" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE="$(NPU_PYTHON)"
@@ -44,6 +44,16 @@ tensor: build
 	@set -e; out=$$(mktemp -d runs/tensor.XXXXXXXX); \
 	echo "$$out"; \
 	"$(NPU_PYTHON)" -m npu.tile.tensor_check "$$out/verify"
+
+# Local predictive probes only. Override STA for a separate OpenSTA build.
+STA ?= runs/elastic/OpenSTA/app/sta
+local-sta:
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/local-sta.XXXXXXXX); \
+	echo "$$out"; \
+	"$(NPU_PYTHON)" -m npu.panel.bounds "$$out/bounds"; \
+	"$(NPU_PYTHON)" -m npu.experiments.control_sta "$$out/control" "$(STA)"; \
+	"$(NPU_PYTHON)" -m npu.experiments.fma_sta "$$out/fma" "$(STA)"
 
 mixed-array: build
 	@mkdir -p runs

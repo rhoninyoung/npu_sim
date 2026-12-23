@@ -3,10 +3,11 @@ import argparse
 from pathlib import Path
 from ..isa import require, sha, write_json
 from . import asap7
-from .panel_sta import probe
+from .panel_sta import probe, probes, verify_shape
 
 
 def designs():
+    yield "shape",dict(probes())["shape"]
     bounds=Path("npu/panel/npu_panel_bounds.sv").read_text()
     yield "legal",bounds+"""
 module top(input clk, input [55:0] cmd, input [16:0] limit, output reg [9:0] result);
@@ -44,10 +45,13 @@ def run(out,sta):
     corners={c:asap7.libraries(c) for c in asap7.PVT}
     results={name:probe(out,sta,name,rtl,asap7.mapping_flags(),corners,
                        abc_options="-dont_use NOR5* -dont_use NAND5*") for name,rtl in designs()}
+    # The division implementation is only a functional reference.
+    (out/"division.sv").write_text(dict(probes())["division"])
+    comparisons=verify_shape(out)
     ok=all(min(c["setup_ns"],c["hold_ns"])>=0
            for path in results.values() for c in path["corners"].values())
     write_json(out/"summary.json",dict(probes=results,clock_ps=1000,setup_uncertainty_ps=100,
-               sta=sha(sta),script=sha(__file__),technology=asap7.provenance(),passed=ok,
+               sta=sha(sta),script=sha(__file__),technology=asap7.provenance(),passed=ok,selector_cases=comparisons,
                scope="Local register paths only. No wire RC, CTS, SRAM or whole-core result."))
     require(ok,"negative control slack")
 
