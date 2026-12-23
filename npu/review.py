@@ -8,6 +8,7 @@ from .execute import load_package
 from .tile.correlate import check_identity,account
 from .isa import ROOT,ABI,ISA_FILE,load_programs,sha,require,write_json,pack
 from .qualify import STAGES
+from .oplab.samples import HOLDOUT_SEED
 from .runtime import DEFAULT_LIB
 import hashlib
 
@@ -41,7 +42,12 @@ def check_kernel(root,r):
     folder=root/"kernels"/name
     evidence=read(folder/"verdict.json")
     rows=evidence["trials"]
-    require(len(rows)==r["candidates"] and all(t["proof"] for t in rows) and evidence["holdout"]["seed"]==8913,
+    holdout=evidence["holdout"]
+    used={s["seed"] for row in rows for s in row["admission"]["samples"]}
+    require(len(rows)==r["candidates"] and all(t["proof"] for t in rows) and
+            holdout["seed"]==HOLDOUT_SEED and HOLDOUT_SEED not in used|{evidence["seed"]} and
+            holdout["dtype"]==evidence["dtype"] and len(holdout["input_sha256"])==64 and
+            all(holdout["profile"]==row["admission"]["profile"] for row in rows),
             "missing independent numeric gate")
     selected=min(evidence["linked"],key=lambda q:(q["cycles"],q["bytes"],q["byte_hops"],q["id"]))
     require(selected==r["selected"] and selected["id"]==r["winner"] and r["control"]==evidence["linked"][0],

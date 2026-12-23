@@ -11,6 +11,7 @@ from .oracle import DTYPES, judge, make_image, random_inputs, read_tensor, refer
 from .kernels import generate, Plan, standalone
 from .sim.replay import replay, DEFAULT_BINARY
 from .tune import search, summarize
+from .oplab.samples import ADMISSION_SEEDS, HOLDOUT_SEED
 
 # Regular and odd shapes. All dimensions are logical before tail padding.
 CASES={
@@ -88,12 +89,16 @@ def run_case(name,out,mesh,rtl=True):
     result["feedback"]=dict(winner=selected["id"],ratio=control["cycles"]/selected["cycles"],
                             proxy_reversed=selected["id"]!=proxy,scope="linked finalists only")
     # Differently distributed data, no fitting or re-ranking on this holdout.
-    xs=random_inputs(task,dtype,8913,0.75)
+    require(HOLDOUT_SEED not in ADMISSION_SEEDS and HOLDOUT_SEED!=result["seed"],
+            "holdout overlaps admission or search")
+    xs=random_inputs(task,dtype,HOLDOUT_SEED,0.75)
     image=make_image(task,xs,dtype)
     answers=[device.launch(generate(task,Plan(**schedule[j]["plan"])),image.copy(),dtype)
              for j in (0,selected["id"])]
     require(answers[0]==answers[1],"holdout regression")
-    result["holdout"]=dict(seed=8913,**judge(read_tensor(answers[1],task.output,dtype),reference(task,xs)))
+    result["holdout"]=dict(seed=HOLDOUT_SEED,dtype=dtype,profile=device.exp_profile,
+                            input_sha256=hashlib.sha256(image).hexdigest(),
+                            **judge(read_tensor(answers[1],task.output,dtype),reference(task,xs)))
     write_json(out/"verdict.json",result)
     print(name,len(schedule),proxy,selected["id"],control["cycles"],selected["cycles"],flush=True)
     return dict(name=name,dtype=dtype,op=op,candidates=len(schedule),proxy=proxy,

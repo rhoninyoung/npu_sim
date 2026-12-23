@@ -2,6 +2,7 @@
 from hashlib import sha256
 from ..isa import ABI,pack,require
 from ..runtime import Device
+from .samples import ADMISSION_SEEDS
 from ..oracle import make_image, random_inputs, read_tensor, reference, judge
 
 
@@ -22,7 +23,7 @@ class NumericGate:
         self.cache={}
         for family in self.dtypes:
             # Alias-equal operands must receive the same tensor, even at nonzero Shared offsets.
-            for seed in (2026,8913):
+            for seed in ADMISSION_SEEDS:
                 aliases={}
                 xs=[]
                 for b,x in zip(task.inputs,random_inputs(task,family,seed,0.375)):
