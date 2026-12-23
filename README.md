@@ -78,3 +78,5 @@ make demo
 ```
 
 `make demo` 比较同一合成 BF16 模块的多种调度，末行打印 `summary.json` 的路径。该示例无需真实模型权重、外部 RTL 或网络仿真器。
+
+[整改计划与逐项验收记录](docs/remediation.zh-CN.md)
