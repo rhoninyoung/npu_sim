@@ -9,7 +9,7 @@ COMMAND_STAGES = 4  # address, slot and tag pipeline advances together
 PEAK = 16*MAC_PER_TILE
 
 
-def geometry(y,x,q):
+def geometry(y,x,q,*,joint=True):
     """Pad each axis minimally, preferring shorter recurrence on ties."""
     def best(length,limit):
         return min(range(4,limit+1), key=lambda d: (-length % d,d))
@@ -25,6 +25,14 @@ def geometry(y,x,q):
     period=STAGES
     if y*x>STAGES//count*count and count in (16,25):
         period=(STAGES+count-1)//count*count
+    # Transposing a rectangle preserves its feedback period and FIFO
+    # budget. Keep the prior order on ties to avoid changing egress.
+    if joint and r!=c:
+        def batches(a,b):
+            panels=((y+a-1)//a)*((x+b-1)//b)
+            return 1+(panels-1)//(period//count)
+        if batches(c,r)<batches(r,c):
+            r,c=c,r
     return r,c,period
 
 
@@ -49,14 +57,14 @@ def calendar(y,x,r,c,period):
     return entries
 
 
-def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
+def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256, joint=True):
     validate(programs,blocks)
     require(return_bytes in (128,256),"native return port")
     beats=512//return_bytes
     require(pause == 0 or pause >= 2, "stall period")
     _, (m,n,k) = decode(programs[0][0])
     y,x,q = dimensions(m,n,k)
-    r,c,period = geometry(y,x,q)
+    r,c,period = geometry(y,x,q,joint=joint)
     span = r*c if q>1 else period
     order = calendar(y,x,r,c,span)
     windows = period//span

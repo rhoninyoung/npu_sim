@@ -112,6 +112,30 @@ class Native(unittest.TestCase):
                 self.assertEqual(advances[t+STAGES][6],65535)
             self.assertEqual(sorted(times),list(range(m*n//4096)))
 
+    def test_joint_orientation(self):
+        # Scan the complete Y,X domain. Equal geometries are identical
+        # schedules. Price all changed cases on BOTH return interfaces.
+        changed=set()
+        for y in range(1,257):
+            for x in range(1,256//y+1):
+                cap=min(4096,(8192-2*y*x)//max(y,x))
+                for q in (1,2,3,8,cap):
+                    old=geometry(y,x,q,joint=False)
+                    new=geometry(y,x,q)
+                    if old==new:
+                        continue
+                    changed.add((y,x))
+                    self.assertEqual(new,(old[1],old[0],old[2]))
+                    k=min(q*16,65535)
+                    rom=[[encode("MMA.PANEL",64*y,64*x,k),encode("EXIT")]]*16
+                    for width in (128,256):
+                        prior=predict(rom,return_bytes=width,joint=False)[0]
+                        now=predict(rom,return_bytes=width)[0]
+                        self.assertLess(now["cycles"],prior["cycles"])
+                        if (y,x,q,width)==(18,6,8,256):
+                            self.assertEqual((prior["cycles"],now["cycles"]),(2030,1212))
+        self.assertEqual(changed,{(17,6),(18,6)})
+
     def test_short_k(self):
         # One K tile has no feedback. It retains paced writes even though
         # its return tag now crosses the entire retimed datapath.

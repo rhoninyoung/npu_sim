@@ -98,7 +98,13 @@ module npu_isa_array #(
     // Q=2 and a single four-group stripe are output limited. Starting
     // the first return at D=16 can beat a larger, denser panel.
     wire fixed_panel=q==1 || (q==2 && (y==4 || x==4));
-    wire [2:0] rows=fixed_panel ? 3'd4:SIX[y[7:0]] ? 3'd6:FIVE[y[7:0]] ? 3'd5:3'd4;
+    // Compare orientations at equal area. Over Y*X<=256 the only
+    // profitable reversal turns two column panels into one. A 4x6
+    // window holds five panels (20 rows), while 6x4 fits only two
+    // complete double-column stripes (12 rows). verify_shape checks
+    // this reduction against generic batch counting for every shape.
+    wire transpose_panel=SIX[y[7:0]] && SIX[x[7:0]] && x<=6 && y>12 && y<=20;
+    wire [2:0] rows=fixed_panel ? 3'd4:transpose_panel ? 3'd4:SIX[y[7:0]] ? 3'd6:FIVE[y[7:0]] ? 3'd5:3'd4;
     wire [2:0] cols=fixed_panel ? 3'd4:(rows!=6 && SIX[x[7:0]]) ? 3'd6:FIVE[x[7:0]] ? 3'd5:3'd4;
     wire [63:0] schedule={8'hd8,rows,cols,1'b0,bf16,word[47:0]};
     wire rejected,failed,unused_published;

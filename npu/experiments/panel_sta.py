@@ -34,7 +34,8 @@ endmodule"""
         end
     endfunction
     wire fixed_panel=q==1 || (q==2 && (y==4 || x==4));
-    wire [2:0] rows=fixed_panel ? 3'd4:side(y,1'b1);
+    wire swap=side(y,1'b1)==6 && side(x,1'b1)==6 && x<=6 && y>12 && y<=20;
+    wire [2:0] rows=fixed_panel || swap ? 3'd4:side(y,1'b1);
     wire [2:0] cols=fixed_panel ? 3'd4:side(x,rows!=6);
 """)
     # One scalar path with the real fused operation. Model source selection

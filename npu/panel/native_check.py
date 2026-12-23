@@ -25,7 +25,8 @@ from .isa import collective
 from .timing import CHECK_CYCLES, predict
 from .protocol import images, malformed
 
-CASES_NATIVE = dict(CASES, wrap=(512,512,32), fringe=(448,320,113), single=(64,64,1),
+CASES_NATIVE = dict(CASES, batch=(1152,384,128), transposed=(384,1152,128),
+                     wrap=(512,512,32), fringe=(448,320,113), single=(64,64,1),
                     asymmetric=(128,576,128), cartesian=(256,256,128),
                     burst=(640,384,32), reverse=(384,320,47), skinny5=(320,256,49),
                     partial5=(576,320,33), last_group=(1024,1024,16),
