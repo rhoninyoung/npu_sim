@@ -1,0 +1,8 @@
+name,top,abc,cells,ff,area_um2,seq_um2,undriven_coord_bits
+vec_alu,npu_vec_alu,default,5718,517,592.57494,150.7572,0
+vec_sfu,npu_vec_sfu,default,2026,271,218.24802,79.0236,0
+exp_lane,npu_exp_lane,direct,20899,574,2103.29622,167.3784,0
+vector,npu_vector,direct,26912,2934,2634.48936,855.5544,0
+dispatch,npu_exp_dispatch,direct,57861,4548,5660.81622,1326.1968,0
+vector_full,npu_vector,direct,314763,38319,32960.2041,11173.8204,0
+dispatch_full,npu_exp_dispatch,direct,860858,63663,83579.45634,18564.1308,0

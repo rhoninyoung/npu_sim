@@ -7,6 +7,7 @@ import struct
 import subprocess
 from ..isa import ABI, OPS, decode, emit_programs, encode, fbits, require, sha, write_json
 from ..machine import verify
+from ..sim import replay
 from ..runtime import Device, DEFAULT_LIB
 from ..panel.protocol import images, malformed
 
@@ -48,6 +49,24 @@ def program(z):
     return p
 
 
+def vector_timing(path,clock):
+    # Each of the 16 vector opcodes has an immediately legal VST in
+    # this region. Compare issue gaps, excluding unrelated DMA timing.
+    previous={}
+    observed=[{} for _ in range(16)]
+    with path.open() as f:
+        for r in csv.DictReader(f):
+            core,cycle,word=int(r["core"]),int(r[clock]),int(r["word"],16)
+            if decode(word)[0]=="VST" and core in previous:
+                start,op=previous[core]
+                if op>>60==3:
+                    observed[core][decode(op)[0]]=cycle-start
+            previous[core]=(cycle,word)
+    require(len(observed[0])==16 and all(row==observed[0] for row in observed),
+            "vector timing coverage or core mismatch")
+    return observed[0]
+
+
 def run(root,exe,fixed):
     root.mkdir(parents=True)
     model=Device(fixed/DEFAULT_LIB.name)
@@ -56,6 +75,13 @@ def run(root,exe,fixed):
     blocks=322
     verify(rom,blocks)
     emit_programs(rom,root/"program")
+    profile=replay.Profile()
+    prepared,_=replay.prepare(rom,profile)
+    with (root/"model.csv").open("w",newline="") as f, (root/"identity.csv").open("w",newline="") as ids:
+        writer=csv.writer(f)
+        writer.writerow(replay.TRACE.split(","))
+        replay.schedule(prepared,profile,{},writer,csv.writer(ids))
+    expected=vector_timing(root/"model.csv","issue")
     cases=[]
     covered=set()
     for dt in ("fp16","bf16"):
@@ -87,8 +113,10 @@ def run(root,exe,fixed):
             coverage={k:int(v) for k,v in next(csv.DictReader(f)).items()}
         require(coverage["abort_tests"]==2 and coverage["bank_conflict"]>0 and
                 coverage["mesh_stall"]>0,f"missing stress coverage {coverage}")
+        gaps=vector_timing(d/"issue.csv","cycle")
+        require(gaps==expected,f"vector timing mismatch {dt}: {gaps} vs {expected}")
         cases.append(dict(dtype=dt,cycles=cycles,issues=sum(map(len,trace)),
-                          output=sha(d/"result.bin"),**coverage))
+                          output=sha(d/"result.bin"),vector_issue_gaps=gaps,**coverage))
         print("PASS mixed",dt,cycles,flush=True)
     sizes=images(root/"images",exe,model)
     faults=malformed(root/"invalid",exe,model)

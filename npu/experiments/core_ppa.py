@@ -13,7 +13,7 @@ from . import asap7, core_partitions as cuts
 
 FP = "npu/float/npu_fp.sv"
 BASE = FP + " npu/vector/npu_vec_fp.sv npu/vector/npu_vec_sfu.sv npu/vector/npu_vec_alu.sv"
-VEC = BASE + " npu/exp/npu_exp.sv"
+VEC = BASE + " npu/exp/npu_exp.sv npu/exp/npu_exp_lane.sv"
 CTRL = "npu/rtl/npu_decode.sv npu/rtl/npu_core_ctrl.sv"
 DIRECT = "+strash;&get,-n;&nf;&put;buffer;upsize;dnsize;stime,-p"
 CONTROL = {"ctrl_direct", "issue_direct", "issue_full", "ctrl_external", "issue_external", "issue_pending"}
@@ -21,7 +21,7 @@ COMB = {"decode", "packin", "packout"}
 CORNERS = ("SS", "TT", "FF")
 
 
-def design_set(out):
+def design_set(out, *, references=False):
     # Explicit sources keep the experiment independent of untracked build products.
     generated = {**cuts.matrix(), "bridge":cuts.bridge(), "issue_path":cuts.column(1, True),
                  "column1":cuts.column(1), "column2":cuts.column(2)}
@@ -35,9 +35,12 @@ def design_set(out):
         "k16":("chain", f"{FP} {out}/chain.sv", "--no-implicit-memories"),
         "column1":("col1", f"{FP} {out}/column1.sv"),
         "column2":("col2", f"{FP} {out}/column2.sv"),
+        "exp_lane":("npu_exp_lane", VEC),
         "vec_alu":("npu_vec_alu", BASE),
         "vec_sfu":("npu_vec_sfu", BASE),
-        "vector16":("npu_vector", BASE+" npu/vector/npu_vector.sv"),
+        "vector_full":("npu_vector", BASE+" npu/vector/npu_vector.sv"),
+        "dispatch_full":("npu_exp_dispatch", VEC+" npu/vector/npu_vector.sv "
+                         "npu/integration/npu_exp_dispatch.sv", "-DNPU_EXPERIMENTAL_EXP"),
         "vector":("npu_vector", f"{BASE} {out}/row1.sv"),
         "dispatch":("npu_exp_dispatch", f"{VEC} {out}/row1.sv {out}/qrow1.sv", "-DNPU_EXPERIMENTAL_EXP"),
         "bridge":("bridge", f"npu/fabric/npu_ni.sv {out}/bridge.sv"),
@@ -57,10 +60,14 @@ def design_set(out):
                      f"{out}/tags.sv {out}/{key}.sv")
     for name in ("mac", "skew", "tags", "packin", "packout"):
         jobs[name] = (name, f"{FP} {out}/{name}.sv")
-    for top,source in cuts.arithmetic():
-        name = top+"_fast" if top in ("rcp", "rsqrt", "qmul", "exp32_test") else top
-        generated[name] = source
-        jobs[name] = (top, f"{VEC} {out}/{name}.sv")
+    # Combinational math references and the primitive vector mapping are
+    # diagnostics. The default survey measures the clocked hardware only.
+    if references:
+        jobs["vector16"] = jobs["vector_full"]
+        for top,source in cuts.arithmetic():
+            name = top+"_fast" if top in ("rcp", "rsqrt", "qmul", "exp32_test") else top
+            generated[name] = source
+            jobs[name] = (top, f"{VEC} {out}/{name}.sv")
     for width in (16,32):
         key = f"local{width}"
         generated[key] = (cuts.read("tile/npu_local").replace("[255:0]", f"[{width-1}:0]")
@@ -70,7 +77,7 @@ def design_set(out):
 
 
 def direct(name):
-    return name in CONTROL or name.endswith("_fast") or name in ("vector", "dispatch", "vector_full")
+    return name in CONTROL or name.endswith("_fast") or name in ("vector", "dispatch", "vector_full", "exp_lane", "dispatch_full")
 
 
 def gate_map():
@@ -112,9 +119,9 @@ opt -full
 techmap
 opt -fast
 check -assert"""
-    # In the single-row projection a weak gate can otherwise drive eight
-    # buffer inputs. Size the fanout tree before checking Liberty limits.
-    script = DIRECT.replace(";buffer;", ";buffer,-N,4;") if w.name=="vector" else DIRECT
+    # Bound the buffer fanout in the row and dispatch cuts. A weak gate
+    # driving eight buffer inputs violated max slew in the single row.
+    script = DIRECT.replace(";buffer;", ";buffer,-N,4;") if w.name in ("vector","dispatch","dispatch_full") else DIRECT
     options = f"-script {script} " if direct(w.name) else ""
     mapper = f"abc {options}-dont_use NOR5* -dont_use NAND5* {flags} -constr {w}/load.constr"
     if w.name=="vector16":
@@ -456,7 +463,8 @@ def budget(rows):
     terms = {
         "matrix":dict(mac=4096,skew=512,tags=1,packin=512,packout=256),
         "storage_lsu":dict(column1=-14,column2=15),
-        "vector_exp":dict(fanout6=1,dispatch=16,vector=-16),
+        "vector_exp":(dict(dispatch_full=1) if "dispatch_full" in data else
+                      dict(fanout6=1,dispatch=16,vector=-16)),
         "controller":dict(ctrl_direct=1),
         "dma":dict(bridge=1),
         "panel":dict(cache=2,fifo=1),
@@ -473,11 +481,11 @@ def budget(rows):
 
 def survey(out, sta, workers, only, collect=False, stage1=False):
     clocks = (1000,813) if stage1 else (500,)
-    jobs,generated = design_set(out)
-    # This large check overlaps the controller and column probes in the
-    # area budget. Only build it when explicitly requested.
-    if only and "vector_full" in only:
-        jobs["vector_full"] = ("npu_vector", BASE+" npu/vector/npu_vector.sv")
+    jobs,generated = design_set(out,references=stage1 or bool(only))
+    if stage1 and not only:
+        for name in ("vector_full","dispatch_full","vec_sfu","vec_alu","exp_lane"):
+            del jobs[name]
+    # Full issue overlaps the controller and storage terms. Opt in by name.
     if only and "issue_full" in only:
         generated["issue_full"] = cuts.column(16, True)
         jobs["issue_full"] = ("issue_path", f"{FP} {CTRL} {out}/tags.sv {out}/issue_full.sv")

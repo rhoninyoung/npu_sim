@@ -19,6 +19,14 @@ def main():
     out.mkdir(exist_ok=True,parents=True)
     require(not any(out.iterdir()),"choose an empty output directory")
     require((exp_check.NPU/"exp/fixed.hpp").is_file(),"missing fixed-point reference header")
+    # The integrated driver normally accepts every response immediately.
+    # Exercise resets and held responses at the same dispatch interface.
+    sources = [*exp_check.check.SOURCES[:-1], *exp_check.exp_sources(),
+               exp_check.HERE/"dispatch_tb.sv"]
+    exp_check.invoke([exp_check.tool("iverilog"),"-g2012","-DNPU_EXPERIMENTAL_EXP",
+                      "-s","dispatch_tb","-o","dispatch.vvp",*sources],out,"dispatch-build.log")
+    protocol=exp_check.invoke([exp_check.tool("vvp"),"dispatch.vvp"],out,"dispatch.log").strip()
+    require(protocol=="PASS dispatch cycles=416 stalls=4","dispatch protocol")
     programs=[isa.assemble(exp_challenge.SOURCE)]+[[isa.encode("EXIT")]]*15
     isa.emit_programs(programs,out/"program")
     (out/"input.bin").write_bytes(b"\xa5"*512)
@@ -42,7 +50,8 @@ def main():
         reports[dtype]=dict(code=f"{int.from_bytes(word,'little'):04x}",lanes=256,
                             shared_sha256=report["shared_sha256"],different_fp32=0,
                             different_stored=0,trace_sha256=isa.sha(dest/"trace.csv"))
-    summary=dict(status="PASS",experimental=True,scope="cancellation witness only",
+    summary=dict(status="PASS",experimental=True,scope="dispatch protocol and cancellation witness",
+                 dispatch=protocol,
                  exp_profile="exp.q56.v1",compile_flags=["-DNPU_FIXED_EXP=1"],
                  source=exp_challenge.SOURCE,input_fp32="be9fe000",result_fp32="3f3b56de",
                  residual=-2.0**-24,stores=reports)

@@ -1,5 +1,5 @@
 """Busy cycles after vector acceptance, excluding the response handshake."""
-COLUMN_CYCLES = {"VRCP": 33, "VRSQRT": 59, "VRSUM": 7, "VROUND": 3}
+COLUMN_CYCLES = {"VEXP": 26, "VRCP": 33, "VRSQRT": 59, "VRSUM": 7, "VROUND": 3}
 
 
 def execution_cycles(name, cols=16, lanes=16):

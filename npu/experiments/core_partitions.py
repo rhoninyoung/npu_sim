@@ -210,7 +210,8 @@ def vector():
         require(text.count(limit) == 1, "Revisit vector partition")
         yield name, (text.replace(limit, limit[:-2] + "1")
                      .replace("[8191:0] out_data", "[511:0] out_data")
-                     .replace("[8191:0] normal_data,result", "[511:0] normal_data,result"))
+                     .replace("[8191:0] normal_data,result", "[511:0] normal_data,result")
+                     .replace("bad ? 8192'd0", "bad ? 512'd0"))
 
 
 def ctrl_external():

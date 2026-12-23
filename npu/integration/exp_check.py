@@ -19,7 +19,7 @@ isa,require,invoke,tool=check.isa,check.isa.require,check.invoke,check.tool
 
 
 def exp_sources():
-    files=[NPU/"exp"/"npu_exp.sv",HERE/"npu_exp_dispatch.sv"]
+    files=[NPU/"exp"/"npu_exp.sv",NPU/"exp"/"npu_exp_lane.sv",HERE/"npu_exp_dispatch.sv"]
     for path in files:
         require(path.is_file(),f"missing experimental source {path}")
     return files

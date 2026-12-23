@@ -1,6 +1,6 @@
 # VEXP 单通道候选
 
-[npu_exp.sv](npu_exp.sv) 提供组合函数 `npu_exp::exp32(x)`，输入和输出均为 FP32 原始位模式。编译顺序为 [npu_fp.sv](../float/npu_fp.sv)、[npu_vec_fp.sv](../vector/npu_vec_fp.sv)、[npu_exp.sv](npu_exp.sv)。默认 [向量执行单元](../vector/README.md) 仍拒绝 VEXP。候选独立检查通过后可由上层显式接入。
+[npu_exp_lane.sv](npu_exp_lane.sv) 实现多拍 FP32 指数。编译顺序为 [npu_fp.sv](../float/npu_fp.sv)、[npu_vec_fp.sv](../vector/npu_vec_fp.sv)、[npu_exp.sv](npu_exp.sv) 和通道本身。组合函数 `exp32` 保留作参考。单独的普通向量单元拒绝 VEXP，混合顶层通过[分发器](../integration/npu_exp_dispatch.sv)接入 16 个指数通道。
 
 ## 算法与硬件代价
 
@@ -13,7 +13,7 @@ LUT[i] = 2^(i/16)
 
 [coefficients.py](coefficients.py) 使用 90 位十进制精度生成常数，检查脚本会逐项核对 RTL 中的常数。缩减时截断绝对值再附加符号。多项式用 Horner 法，内部正数 Q2.56 乘积按最近值取整，中点向上，最终由 FP32 打包器执行 RNE 并保留次正规数。绝对值小于 2⁻²⁷ 直接返回 1。x ≥ 128 返回 +∞，x ≤ −128 返回 +0，NaN 输出 0x7fc00000。
 
-当前单通道展开一次 24×58 位乘法、八步多项式和一次表值乘法。组合路径很长。未做流水化、乘法器复用、定点位宽裁剪、面积评估、综合或 STA，不以仿真时钟推导目标频率。使用环境应明确延迟及资源，随后重新验证向量反压和整图数值。
+每行复用一个 58×58 位乘法器。第 0 至 4 拍完成范围缩减并装入首项，第 5 至 20 拍每两拍更新一次 Horner 结果，第 21 至 24 拍完成查表缩放、次正规数处理和 FP32 舍入，第 25 拍写入目标列。16 行共用相位，16 列依次执行，共 416 拍。无外部阻塞时，核内从 VEXP 发射到下一条指令发射共 418 拍。详见[局部验收](../../docs/remediation.zh-CN.md)。
 
 ## 复现与误差范围
 
