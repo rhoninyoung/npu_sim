@@ -1,0 +1,5 @@
+name,top,abc,cells,ff,area_um2,seq_um2,undriven_coord_bits
+issue_direct,issue_path,direct,235568,30341,23759.30556,8847.4356,0
+issue_full,issue_path,direct,1713321,226616,173693.78532,66081.2256,0
+k16,chain,default,174840,39277,21892.9635,11453.1732,0
+tags,tags,default,3583,605,390.10248,176.418,0

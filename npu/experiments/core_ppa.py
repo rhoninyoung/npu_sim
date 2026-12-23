@@ -16,7 +16,7 @@ BASE = FP + " npu/vector/npu_vec_fp.sv"
 VEC = BASE + " npu/exp/npu_exp.sv"
 CTRL = "npu/rtl/npu_decode.sv npu/rtl/npu_core_ctrl.sv"
 DIRECT = "+strash;&get,-n;&nf;&put;buffer;upsize;dnsize;stime,-p"
-CONTROL = {"ctrl_direct", "issue_direct", "ctrl_external", "issue_external", "issue_pending"}
+CONTROL = {"ctrl_direct", "issue_direct", "issue_full", "ctrl_external", "issue_external", "issue_pending"}
 COMB = {"decode", "packin", "packout"}
 CORNERS = ("SS", "TT", "FF")
 
@@ -342,6 +342,17 @@ def projection_check(out):
     return result
 
 
+def issue_check(out, sources):
+    # Simulate the exact control and full-width storage used for mapping.
+    binary = out/"issue.vvp"
+    run_log(["iverilog","-g2012","-s","issue_tb","-o",binary,*sources.split(),
+             "npu/experiments/issue_tb.sv"],out/"issue_compile.log")
+    run_log(["vvp",binary],out/"issue.log")
+    result = (out/"issue.log").read_text().strip()
+    require(result=="PASS full issue lanes=256", "Full-width issue test incomplete")
+    return result
+
+
 def buffer_vector(source, dest):
     """Bound data fanout with real BUFx2 trees. The clock stays ideal."""
     cell = "BUFx2_ASAP7_75t_R"
@@ -458,6 +469,11 @@ def budget(rows):
 def survey(out, sta, workers, only, collect=False, stage1=False):
     clocks = (1000,813) if stage1 else (500,)
     jobs,generated = design_set(out)
+    # This large check overlaps the controller and column probes in the
+    # area budget. Only build it when explicitly requested.
+    if only and "issue_full" in only:
+        generated["issue_full"] = cuts.column(16, True)
+        jobs["issue_full"] = ("issue_path", f"{FP} {CTRL} {out}/tags.sv {out}/issue_full.sv")
     if only:
         require(set(only)<=jobs.keys(), f"Unknown blocks {set(only)-jobs.keys()}")
         jobs = {name:jobs[name] for name in only}
@@ -466,6 +482,12 @@ def survey(out, sta, workers, only, collect=False, stage1=False):
         path = out/(key+".sv")
         if path in sources:
             file_text(path,source,collect)
+
+    full_issue = None
+    if "issue_full" in jobs:
+        full_issue = issue_check(out,jobs["issue_full"][1])
+        sources.update(map(Path,("npu/experiments/issue_tb.sv","npu/float/npu_fp_tile.sv",
+                                 "npu/tile/npu_compute.sv")))
 
     def folder(name):
         return out/"struct"/name if name=="vector16" else out/name
@@ -506,7 +528,7 @@ def survey(out, sta, workers, only, collect=False, stage1=False):
     write_json(out/"manifest.json",dict(
         scope="Pre-layout standard-cell partitions only. No extracted wires or CTS.",
         setup_uncertainty_ps=100,hold_uncertainty_ps=0,period_ps=[1e6/f for f in clocks],load_ff=3,input_slew_ps=20,
-        projection=projection,technology=asap7.provenance(),failed_screens=failing,
+        projection=projection,full_issue=full_issue,technology=asap7.provenance(),failed_screens=failing,
         inputs={str(p):sha(p) for p in inputs},
         gate_check=sha(folder("vector16")/"gates.log") if "vector16" in jobs else None,
         blocks={name:{f:sha(folder(name)/f) for f in

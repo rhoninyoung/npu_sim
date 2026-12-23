@@ -140,7 +140,7 @@ def bridge():
 
 def column(n, integrated=False):
     """Take n FP32 columns in all 16 rows including VLM, ACC, LSU and state."""
-    require(n in (1,2), "Only one and two columns are defined")
+    require(n in (1,2,16), "Use one, two or all sixteen columns")
     t = read("tile/npu_compute")
     name = 'issue_path' if integrated else f'col{n}'
     ctrl = part(t, "    npu_core_ctrl", "    assign issue")
@@ -186,6 +186,10 @@ def column(n, integrated=False):
     for signal in ("first", "second"):
         body = body.replace(f"wire [8191:0] {signal}=", f"assign {signal}=")
     text = f"module {name}(\n{p}{extra}\n);\n    localparam COLLECTIVE=1;\n{body}"
+    # Full-width issue keeps the original row packing, register files and
+    # enables. Only the matrix arithmetic and vector engine end at ports.
+    if n == 16:
+        return text
     # Substitute simultaneously. The new width of one port can equal an old
     # width of another (e.g. 256-bit panel vs. the original memory interface).
     edits = {
