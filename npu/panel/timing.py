@@ -4,7 +4,8 @@ from ..isa import decode, require
 from ..tensor import STAGES, MAC_PER_TILE
 from .isa import dimensions, validate
 
-CHECK_CYCLES = 2  # unanimous head, then canonical EXIT via the same ROM port
+CHECK_CYCLES = 8  # head, six bounds stages (including EXIT vote), decision
+COMMAND_STAGES = 4  # address, slot and tag pipeline advances together
 PEAK = 16*MAC_PER_TILE
 
 
@@ -63,7 +64,7 @@ def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
     ra,rb,issues,stores,returns = {},{},{},{},{}
     progress = [0]*(x*y)
     delta = Counter()
-    t = 0
+    t = COMMAND_STAGES
     panels = [(row,col) for row in range(0,y,r) for col in range(0,x,c)]
     for base in range(0,len(panels),windows):
         for h in range(q):

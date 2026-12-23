@@ -43,7 +43,7 @@ ISA 与微架构草案
 
 直接调用 `generate(task)` 或默认 `compile_export(ep, dest)`。对满足布局和容量条件的单次纯 GEMM，16 核 ROM 均生成 `MMA.PANEL M,N,K` 和 `EXIT`。两条指令使用普通取指、译码和退出逻辑，无须传入单独的集群命令。其他算子、形状和显式串行对照沿用逐指令路径。
 
-运行 `make isa-gemm` 复核[7 nm FMA、跨面板交错和写回](docs/fma-asap7.zh-CN.md)。每核另有 16 KiB 数据缓存，8 片 Shared 各读 128 B/拍、各写 2×256 B/拍。FP16、BF16 的 512³ 和 1024³ 分别达到全片峰值的 51.00% 和 97.83%，包含边缘写回和 EXIT。输入按面板布局驻留，重排与 DDR 另计。回归也覆盖全片 2 KiB/拍的窄版。[上一版面板实验](docs/gemm-panels.zh-CN.md)保留为历史对照。
+运行 `make isa-gemm` 复核[7 nm FMA、跨面板交错和写回](docs/fma-asap7.zh-CN.md)。每核另有 16 KiB 数据缓存，8 片 Shared 各读 128 B/拍、各写 2×256 B/拍。预检和命令流水化增加 12 拍，当前模型预估 512³ 和 1024³ 分别为 4,028 和 16,759 拍，包含边缘写回和 EXIT。复测范围见[整改记录](docs/remediation.zh-CN.md)。输入按面板布局驻留，重排与 DDR 另计。回归也覆盖全片 2 KiB/拍的窄版。[上一版面板实验](docs/gemm-panels.zh-CN.md)保留为历史对照。
 
 物理仿真使用 ASAP7 预测型 7 nm 标准单元库。以 1 GHz 为目标，带反馈和局部停顿使能的标量 FMA 在限制五输入门映射后，慢角建立余量为 58 ps。该检查覆盖布局前的寄存器间路径，整核与全片频率仍需验证。
 

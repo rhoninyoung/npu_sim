@@ -22,7 +22,8 @@ module npu_isa_array #(
     // Borrow the existing ROM port for one lookahead beat. The core
     // PCs stay at zero until all 16 tails have been checked. Replay
     // the saved head and the exact validated EXIT, never live ROM data.
-    localparam [2:0] HEAD=0, TAIL=1, READY=2, ACTIVE=3, REJECT=4;
+    localparam [2:0] HEAD=0, TAIL=1, READY=2, ACTIVE=3, REJECT=4, BOUNDS=5;
+    logic [2:0] wait_count;
     localparam [63:0] EXIT_WORD=64'hff00000000000000;
     logic [2:0] phase;
     logic [63:0] saved;
@@ -45,10 +46,9 @@ module npu_isa_array #(
         assign read_index[p]=rd[p] ? ra[p]:xy[p];
     end
     wire [31:0] y=32'(word[47:38]),x=32'(word[31:22]),q=(32'(word[15:0])+15)/16;
-    wire legal=&match && word[55:48]==0 && y!=0 && x!=0 && q!=0 &&
-        word[37:32]==0 && word[21:16]==0 && y*x<=256 &&
-        y*q+2*y*x<=8192 && x*q+2*y*x<=8192 &&
-        4*(y+x)*q+16*y*x<=32'(shared_blocks) && shared_blocks<=65536;
+    wire legal;
+    wire [8:0] groups;
+    npu_panel_bounds bounds(.clk,.descriptor(saved[55:0]),.blocks(shared_blocks),.ok(legal),.groups);
     wire request=rst_n && enable && phase==HEAD && |requests;
     wire bad=phase==REJECT;
     wire launch=phase==READY && enable && step && rst_n;
@@ -57,9 +57,18 @@ module npu_isa_array #(
         else case(phase)
             HEAD: if(request) begin
                 saved<=word;
-                phase<=legal ? TAIL:REJECT;
+                phase<=(&match) ? TAIL:REJECT;
             end
-            TAIL: phase<=enable && &exits ? READY:REJECT;
+            TAIL: begin
+                // Bounds stage one runs concurrently with the EXIT vote.
+                wait_count<=5;
+                phase<=enable && &exits ? BOUNDS:REJECT;
+            end
+            BOUNDS: begin
+                if(!enable) phase<=REJECT;
+                else if(wait_count==0) phase<=legal ? READY:REJECT;
+                else wait_count<=wait_count-1'b1;
+            end
             READY: if(!enable) phase<=REJECT;
                    else if(step) phase<=ACTIVE;
             ACTIVE: if(!enable && !done) phase<=REJECT;
@@ -95,7 +104,7 @@ module npu_isa_array #(
     wire rejected,failed,unused_published;
     wire run=enable && ((phase==HEAD && !request) || launch || phase==ACTIVE);
     panel_array #(.COMPACT(1),.NATIVE(1),.HALF_RETURN(HALF_RETURN)) machine(
-        .clk,.reset(!rst_n),.fire(step),.start(launch),.cmd(schedule),
+        .clk,.reset(!rst_n),.fire(step),.start(launch),.cmd(schedule),.native_groups(groups),
         .legacy(run),.legacy_bf(bf16),.words,.shared_blocks,.insn(fetched),.pc(core_pc),.issued,
         .legacy_done(done),.read_index(xy),.write_index,.read_data,.write_data,.we,
         .rd,.ra,.din,.wr,.wa,.dout,.busy,.reject(rejected),.fault(failed),

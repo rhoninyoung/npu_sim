@@ -35,3 +35,25 @@
 - P0-01 已通过。运行 `python npu/rtl/tests.py <新目录> --long`，29 种译码的 2,154 个合法字与 2,778 个非法字、18 个正常启动、30 个异常用例通过。D8 专项得到故障掩码 ffff、16 个原因码 3 和空发射轨迹。独立顶层 Verilator 严格 lint 通过。
 - P0-02 已通过。运行 `bash npu/panel/build_isa.sh <obj>` 和 `python -m npu.panel.protocol <新目录> <obj>/Vnpu_isa_array`。两精度各检查 23、24、25、8,192、8,193、65,536 块。10 次合法启动的整镜像与独立常数期望和 C-Model 一致，2 次短镜像拒绝。此修复限定于仿真驱动，空闲区留在宿主镜像。
 - P0-03 已通过。单端口预读引入两拍，64×64×16 在此版本第 2 拍全核发射，第 137 拍最后发布，第 138 拍 EXIT。后续时序改造会继续计入开销。protocol 的 16 核 × 6 类非法 ROM 和 2 种短镜像均无读写、发射或退休，故障保持至复位。另测 7 组非法形状与分歧。原生单测 10 项通过。用 native_check 的 prepare、verify 复跑 short、single、fringe、fallback 双精度，集体加入每 7 拍冻结与中途复位，两精度相消用例通过。
+
+### P0-04　控制路径复测
+
+`source npu/env.sh` 后运行以下命令。STA 使用仓库已有 ASAP7 RVT 库与 OpenSTA，输出目录需为相对新路径。
+
+```sh
+out=$(mktemp -d runs/control.XXXXXXXX)
+python -m npu.panel.bounds "$out/bounds"
+python -m npu.experiments.control_sta "$out/sta" runs/elastic/OpenSTA/app/sta
+python -m unittest npu.tests.test_native
+```
+
+| 真实 RTL 模块 | SS 建立 / 保持 ps | TT 建立 / 保持 ps | FF 建立 / 保持 ps |
+|---|---:|---:|---:|
+| npu_panel_bounds | +107.0 / +62.8 | +371.3 / +42.6 | +515.4 / +28.3 |
+| npu_panel_pipe 读地址与组号合测 | +158.9 / +65.7 | +404.1 / +44.7 | +541.5 / +29.7 |
+
+两组均采用 TT 映射、1,000 ps 周期、100 ps 建立不确定度，禁用 NOR5 和 NAND5。地址与组号共用四级使能流水，表中为该模块的最差路径。探针输入输出为寄存器。未包括启动票决、调度计数器、跨模块使能扇出、SRAM、CTS 和线网。不能外推全片频率。
+
+容量检查逐形状、极限 K、越界与保留位等检查分开执行。Icarus 通过 17,747 个容量用例。原生单测 10 项和协议 108 项通过。D8 在无停顿时相对 b22c901 增加 12 拍，64×64×16 经 RTL 验证为 149 拍。K16 数据通路仍为 121 拍。
+
+用 `native_check.prepare/verify` 运行 short、fringe、burst、ring5、last_group、square128 的 FP16 和 BF16，分别用 256 B 与 128 B 每核回传、不暂停和每 7 拍暂停。48 组 RTL 的 Shared、发射与逐拍轨迹一致。另对 256×256×1024 两精度确认默认回传 7,804 拍。基础单测 48 项通过。上述为定向验收，完整矩阵形状回归仍在发布清单中。
