@@ -79,3 +79,11 @@ python3 npu/integration/exp_check.py "$f/program" "$f/input.bin" "$f/cmodel/shar
 [fixed_check.py](fixed_check.py) 复用原指令流和输入，单独用 `-DNPU_FIXED_EXP=1` 编译 C-Model 及算术诊断器，检查 [exp.q56.v1](../exp/fixed.hpp)。要求内层 FP32 VEXP、整块写回、架构事件与控制轨迹全部相符。独立期望直接编码可精确表示的 −2⁻²⁴。该结果限于本反例。独立实验入口传 `--fixed-exp` 可检查其他程序，此时 `exp_diagnostics` 对照定点实现，采用更严格的中间值相等要求。参数后的第三个文件须为预期的完整 Shared 镜像。
 
 [exp_audit.py](exp_audit.py) 可接收一个或多个**宿主参考路径**的实验目录，把实际 VEXP 输入以 Decimal 80 位和 120 位分别求指数，在相邻 binary32 码字之间按最近偶数舍入，要求两个精度一致。对本次 FP16 SwiGLU trial-04、Softmax trial-03、GELU trial-02 的 71,168 个可见元素，RTL 相对 Decimal 有 0 项差异，相对本机宿主有 310 项差异，最大 1 ULP。三组最终 Shared 镜像均一致。以上样本包含重复值，无法推出对全部 binary32 输入的正确舍入保证。
+
+## 16 核并发验收
+
+`make mixed-array` 在新目录构建 Q56 C-Model 和 npu_isa_array。16 核使用同一构建中的矩阵、向量、指数、分 bank 本地存储和 Mesh。测试用两精度对照普通程序的逐核 PC、指令字和完整 Shared，同时运行 D8 边界与非法 ROM。每次向量运算均有可观察的数据依赖或输出。coverage.csv 记录至少一核发生本地冲突的拍数、Mesh 存在等待握手的拍数及异常注入次数。
+
+混合程序依次向正在发射的一核注入非法字，覆盖全核发射和边缘写回两个时刻。检查同拍及随后 48 拍无新发射和写回，复位后重载初始镜像并重新执行。此前已发布的字节由宿主丢弃，硬件不提供事务回滚。跨核地址权限仍靠装载器检查。正常的复位流程要求 enable 保持到完成，重启前同步复位。
+
+此构建将 VEXP 固定为 exp.q56.v1，普通 C-Model 默认 exp.host_float。混合测试要求同一数学配置。每核本地存储缩为 64 块，矩阵与向量可有在途重叠，向量指令使用单个阻塞槽。逐拍模型目前只覆盖矩阵程序。仿真不提供宏端口、全宽寄存器布线或频率签核。

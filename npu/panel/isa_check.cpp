@@ -26,7 +26,7 @@ static unsigned idx(const uint32_t* v,int p) {
 }
 
 int main(int argc,char** argv) try {
-    check(argc==6,"PROGRAM INPUT DIR DTYPE PAUSE (negative for reject)");
+    check(argc==6,"PROGRAM INPUT DIR DTYPE PAUSE (-1 reject, -2 fault then restart)");
     string prog=argv[1],out=argv[3];
     int pause=stoi(argv[5]);
     Top d;
@@ -59,7 +59,7 @@ int main(int argc,char** argv) try {
     };
     reset(d);
     d.enable=1;fetch();
-    if(pause<0) {
+    if(pause==-1) {
         int faults=0;
         for(int i=0;i<64 && faults<4;++i) {
             fetch();
@@ -107,6 +107,43 @@ int main(int argc,char** argv) try {
         logical[a]=b;
         memcpy(&mem[a*512],&image[b*512],512);
     }
+    auto supply=[&]() {
+        for(int p=0;p<8;++p) {
+            int a=idx(d.read_index.data(),p);
+            memcpy(d.read_data.data()+32*p,&mem[(32768*p+a)*128],128);
+        }
+        d.eval();
+    };
+    ofstream coverage(out+"/coverage.csv");
+    coverage<<"bank_conflict,mesh_stall,abort_tests\n";
+    int aborts=0,clashes=0,stalls=0;
+    if(pause==-2) {
+        check(!panel,"ordinary ROM required");
+        // Corrupt one fetched word during peer issue, then again during
+        // actual edge publication. Each aborted image is discarded.
+        for(int mode=0;mode<2;++mode) {
+            for(int i=0;i<5000;++i) {
+                fetch();supply();
+                check(!d.fault && !d.done,"missed fault injection window");
+                if(i>0 && (mode==0 ? d.issued==65535 : d.we && d.issued)) {
+                    unsigned victim=__builtin_ctz(unsigned(d.issued));
+                    d.insn[2*victim+1]=0xfe000000;
+                    d.eval();
+                    for(int j=0;j<48;++j) {
+                        check(d.fault && !d.issued && !d.we && !d.wr && !d.retire &&
+                              !d.done && !d.issue && !d.rd,"abort escaped");
+                        edge(d);
+                        fetch();
+                    }
+                    ++aborts;
+                    reset(d);d.enable=1;
+                    break;
+                }
+                edge(d);
+            }
+            check(aborts==mode+1,"fault injection timeout");
+        }
+    }
     if(pause>0){
         // Abort with data in flight and check that restarting after reset
         // neither publishes stale tags nor consumes stale operands.
@@ -121,13 +158,9 @@ int main(int argc,char** argv) try {
     for(;;) {
         d.step=!(d.busy && pause>0 && t%pause==0);
         fetch();
-        if(!panel) {
-            for(int p=0;p<8;++p) {
-                int a=idx(d.read_index.data(),p);
-                memcpy(d.read_data.data()+32*p,&mem[(32768*p+a)*128],128);
-            }
-            d.eval();
-        }
+        if(!panel) supply();
+        clashes+=d.bank_conflict;
+        stalls+=d.mesh_stall;
         check(!d.fault,"fault at "+to_string(t));
         if(d.done)break;
         if(d.blocked) check(d.step && !d.rd && !d.retire && !d.issue && !d.store && d.occupancy==16,"pressure");
@@ -186,5 +219,6 @@ int main(int argc,char** argv) try {
     for(int b=0;b<mapped;++b) memcpy(&image[b*512],&mem[address(b)*512],512);
     ofstream data(out+"/result.bin",ios::binary);
     check(bool(data.write(image.data(),size)),"output");
+    coverage<<clashes<<','<<stalls<<','<<aborts<<'\n';
     cout<<t<<'\n';d.final();
 } catch(const exception& e){cerr<<e.what()<<'\n';return 1;}

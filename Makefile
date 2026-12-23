@@ -8,7 +8,7 @@ export NPU_BUILD NPU_PYTHON NPU_MESHSIM
 export PYTHONDONTWRITEBYTECODE := 1
 export PATH := $(dir $(NPU_PYTHON)):$(CURDIR)/.local/tools/icarus-verilog/13.0/bin:$(CURDIR)/.local/tools/verilator/5.054/bin:$(PATH)
 
-.PHONY: build setup k16 test demo rtl tensor panel isa-gemm operators distributed stream network qualification
+.PHONY: build setup k16 test demo rtl tensor mixed-array panel isa-gemm operators distributed stream network qualification
 build:
 	@test -x "$(NPU_PYTHON)" || { echo "Run make setup first or set NPU_PYTHON."; exit 1; }
 	cmake -S . -B "$(NPU_BUILD)" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE="$(NPU_PYTHON)"
@@ -44,6 +44,15 @@ tensor: build
 	@set -e; out=$$(mktemp -d runs/tensor.XXXXXXXX); \
 	echo "$$out"; \
 	"$(NPU_PYTHON)" -m npu.tile.tensor_check "$$out/verify"
+
+mixed-array: build
+	@mkdir -p runs
+	@set -e; out=$$(mktemp -d runs/mixed-array.XXXXXXXX); \
+	echo "$$out"; \
+	cmake -S . -B "$$out/q56" -DNPU_FIXED_EXP=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release; \
+	cmake --build "$$out/q56" --parallel $(JOBS); \
+	bash npu/panel/build_isa.sh "$$out/obj"; \
+	"$(NPU_PYTHON)" -m npu.integration.array_check "$$out/verify" "$$out/obj/Vnpu_isa_array" --fixed "$$out/q56"
 
 isa-gemm: build
 	@mkdir -p runs

@@ -27,7 +27,7 @@ module npu_array #(
     output wire [8191:0] partial_out[0:CORES-1],
     output wire [4095:0] packed_out[0:CORES-1],
     output wire [CORES-1:0] retired,
-    output wire fault,idle,done,
+    output wire fault,idle,done,mesh_stall,
     output wire [35:0] read_fire,data_fire,ack_fire
 );
     wire [35:0] read_in,read_ready,read_out,read_accept;
@@ -40,8 +40,20 @@ module npu_array #(
     // Boundary ports have no traffic sources. Preserve the complete mesh interface.
     wire unused_boundary_ready = ^{read_ready,df_ready,ack_ready};
     assign idle=(&idle_ep) && idle_rd && idle_tx && idle_ack;
-    assign fault=|faults;
+    // The first fault cancels same-edge peer issue and publication.
+    // Discard the failed image. Only reset may release the kill latch,
+    // clearing the NI queues, write masks and all pending local state.
+    logic aborted;
+    wire [7:0] slice_we;
+    always @(posedge clk) begin
+        if(!rst_n) aborted<=0;
+        else if(|faults) aborted<=1;
+    end
+    assign fault=aborted || |faults;
+    assign we=fault ? 0:slice_we;
     assign done=enable && (&halted) && idle && !fault;
+    assign mesh_stall=|(read_in & ~read_ready) || |(df_in & ~df_ready) ||
+                      |(ack_in & ~ack_ready) || |(df_out & ~df_accept);
     assign read_fire=read_out & read_accept;
     assign data_fire=df_out & df_accept;
     assign ack_fire=ack_out & ack_accept;
@@ -56,7 +68,7 @@ module npu_array #(
             assign read_accept[t]=0;
             assign ack_accept[t]=1;
             npu_tile #(.NODE(t),.BLOCKS(LOCAL_BLOCKS),.COLLECTIVE(COLLECTIVE),.REFERENCE(REFERENCE)) tile(
-                .clk,.rst_n,.enable(enable && (!panel || COLLECTIVE)),.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
+                .clk,.rst_n,.cancel(fault),.enable(enable && (!panel || COLLECTIVE)),.bf16,.words(words[C]),.shared_blocks,.imem_word(insn[C]),
                 .panel,.step,.inject,.clear_sum,.ring_read,.ring_write,.ring_addr,.panel_a(panel_a[C]),.panel_b(panel_b[C]),
                 .partial_in(partial_in[C]),.partial_out(partial_out[C]),
                 .packed_out(packed_out[C]),.retired(retired[C]),
@@ -77,7 +89,7 @@ module npu_array #(
                 .rx_valid(df_out[t]),.rx_ready(df_accept[t]),.rx_packet(dout[t]),
                 .ack_valid(ack_in[t]),.ack_ready(ack_ready[t]),.ack_packet(ai[t]),
                 .read_index(read_index[S]),.write_index(write_index[S]),.read_data(read_data[S]),
-                .write_data(write_data[S]),.we(we[S]),.protocol_fault(faults[t]),.idle(idle_ep[t]));
+                .write_data(write_data[S]),.we(slice_we[S]),.protocol_fault(faults[t]),.idle(idle_ep[t]));
         end else begin : boundary
             assign read_in[t]=0;
             assign ri[t]=0;

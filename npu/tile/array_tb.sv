@@ -14,7 +14,7 @@ module array_tb #(parameter integer CORES=16);
     wire [7:0][14:0] rd,wr;
     wire [7:0][1023:0] read_data,write_data;
     wire [7:0] we;
-    wire fault,idle,done;
+    wire fault,idle,done,mesh_stall;
     wire [35:0] read_fire,data_fire,ack_fire;
     reg [1023:0] shared[0:2047];
     wire [4095:0] no_operand[0:CORES-1];
@@ -29,7 +29,7 @@ module array_tb #(parameter integer CORES=16);
         .panel_a(no_operand),.panel_b(no_operand),.partial_in(no_seed),
         .clk,.rst_n,.enable,.bf16(bf[0]),.shared_blocks(blocks[16:0]),.words,.insn,
         .pc,.seq,.issue,.halted,.conflict,.spm_fire,.decoded,.read_index(rd),.write_index(wr),
-        .read_data,.write_data,.we,.fault,.idle,.done,.read_fire,.data_fire,.ack_fire);
+        .read_data,.write_data,.we,.fault,.idle,.done,.mesh_stall,.read_fire,.data_fire,.ack_fire);
     // Passive taps only. Log every FP32 retirement before architectural reuse.
     integer mfd;
     for (genvar i=0;i<CORES;i=i+1) begin

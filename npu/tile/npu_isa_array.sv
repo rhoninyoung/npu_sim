@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// General 16-core matrix top. Fetch only from the 16 ordinary ROMs.
+// 16-core matrix, vector and Q56 top. Fetch only from the 16 ordinary ROMs.
 // Shared reads have the same eight 128 B data ports in both schedules.
 // Width is a synthesis choice, independent of ISA and program contents.
 module npu_isa_array #(
@@ -15,7 +15,7 @@ module npu_isa_array #(
     output wire [7:0][1023:0] write_data,output wire [7:0] we,
     output wire [7:0] rd,output wire [15:0] wr,
     output wire [14:0] wa[0:15],output wire [OUT_BITS-1:0] dout[0:15],
-    output wire busy,fault,done,blocked,
+    output wire busy,fault,done,blocked,mesh_stall,bank_conflict,
     output wire issue,zero_seed,store,output wire [15:0] retire,
     output wire [7:0] slot,dest,output wire [15:0] occupancy
 );
@@ -106,7 +106,7 @@ module npu_isa_array #(
     panel_array #(.COMPACT(1),.NATIVE(1),.HALF_RETURN(HALF_RETURN)) machine(
         .clk,.reset(!rst_n),.fire(step),.start(launch),.cmd(schedule),.native_groups(groups),
         .legacy(run),.legacy_bf(bf16),.words,.shared_blocks,.insn(fetched),.pc(core_pc),.issued,
-        .legacy_done(done),.read_index(xy),.write_index,.read_data,.write_data,.we,
+        .legacy_done(done),.mesh_stall,.bank_conflict,.read_index(xy),.write_index,.read_data,.write_data,.we,
         .rd,.ra,.din,.wr,.wa,.dout,.busy,.reject(rejected),.fault(failed),
         .done(unused_published),.blocked,.issue,.zero_seed,.store,.retire,.slot,.dest,.occupancy);
     assign fault=bad || failed || rejected || (launch && !(&issued)) ||

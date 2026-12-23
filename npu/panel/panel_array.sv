@@ -26,7 +26,7 @@ module panel_array #(
     output wire [15:0][15:0] pc,output wire [15:0] issued,
     output wire [7:0][14:0] read_index,write_index,
     input wire [7:0][1023:0] read_data,output wire [7:0][1023:0] write_data,
-    output wire [7:0] we, output wire legacy_done
+    output wire [7:0] we, output wire legacy_done,mesh_stall,bank_conflict
 );
     function automatic integer mx(input integer a,b);
         mx=a>b?a:b;
@@ -247,7 +247,8 @@ module panel_array #(
 
     wire [4095:0] a[0:15],b[0:15],result[0:15];
     wire [8191:0] seed[0:15],partial[0:15];
-    wire [15:0] unused_halt,unused_conflict;
+    wire [15:0] unused_halt,local_conflict;
+    assign bank_conflict=|local_conflict;
     wire [15:0][19:0] unused_seq;
     wire [15:0][63:0] unused_dec;
     wire [15:0][2:0] unused_spm;
@@ -261,7 +262,7 @@ module panel_array #(
     wire [8:0] feedback=direct?previous:delayed[pos];
     npu_array #(.COLLECTIVE(NATIVE),.REFERENCE(!NATIVE)) array(.clk,.rst_n(!reset),.enable(legacy && (!busy || NATIVE)),
         .bf16(busy ? bf:legacy_bf),.shared_blocks,.words,.insn,.pc,.issue(issued),
-        .halted(unused_halt),.conflict(unused_conflict),.seq(unused_seq),
+        .halted(unused_halt),.conflict(local_conflict),.mesh_stall,.seq(unused_seq),
         .decoded(unused_dec),.spm_fire(unused_spm),.read_index,.write_index,.read_data,.write_data,.we,
         .fault(base_fault),.idle,.done(legacy_done),.read_fire(unused_rf),.data_fire(unused_df),
         .ack_fire(unused_af),.panel(busy),.step(fire && !blocked),.inject(issue),.clear_sum(zero_seed),

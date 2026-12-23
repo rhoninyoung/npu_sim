@@ -148,6 +148,7 @@ def reject(exe, compact=False):
 def sources():
     paths = [Path("Makefile"), DEFAULT_LIB]
     for pattern in ("panel/*.*","float/npu_fp*.sv","rtl/npu_*.sv","fabric/npu_*.sv",
+                    "vector/npu_*.sv","exp/npu_exp.sv","integration/npu_exp_dispatch.sv",
                     "tile/npu_*.sv","tile/stream.py","tile/cycles.py","spec/*.json","oplab/gate.py",
                     "cmodel/*.cpp","cmodel/*.hpp","*.py","experiments/gemm/inputs.py"):
         paths.extend(Path("npu").glob(pattern))

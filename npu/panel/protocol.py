@@ -9,10 +9,10 @@ from ..runtime import Device
 from .timing import predict
 
 
-def rejected(exe, path, rom, original, dt):
+def rejected(exe, path, rom, original, dt, model):
     data = bytearray(original)
     for operation in (lambda: predict(rom, len(data)//512),
-                      lambda: Device().launch(rom, data, dt)):
+                      lambda: model.launch(rom, data, dt)):
         try:
             operation()
         except ValueError:
@@ -24,7 +24,8 @@ def rejected(exe, path, rom, original, dt):
     require(result.strip() == "reject", "RTL rejection")
 
 
-def images(root, exe):
+def images(root, exe, model=None):
+    model = model or Device()
     # A and B contain only ones. Every valid output lane must equal
     # exactly 16, independently of packing, C-Model and simulator code.
     rom = [[encode("MMA.PANEL", 64, 64, 16), encode("EXIT")] for _ in range(16)]
@@ -38,10 +39,10 @@ def images(root, exe):
             data = scalar(1)*2048 + bytes(range(256))*(2*(blocks-8))
             (path/"input.bin").write_bytes(data)
             if blocks < 24:
-                rejected(exe, path, rom, data, dt)
+                rejected(exe, path, rom, data, dt, model)
             else:
                 expected = data[:4096] + scalar(16)*4096 + data[12288:]
-                require(Device().launch(rom, bytearray(data), dt) == expected, "C-Model image")
+                require(model.launch(rom, bytearray(data), dt) == expected, "C-Model image")
                 ticks = subprocess.check_output([exe, path/"program", path/"input.bin",
                                                  path, dt, "0"], text=True)
                 require(int(ticks) == predict(rom, blocks)[0]["cycles"], "completion")
@@ -50,7 +51,8 @@ def images(root, exe):
     return count
 
 
-def malformed(root, exe):
+def malformed(root, exe, model=None):
+    model = model or Device()
     # Bypass assembler admission. In particular, the last core must be
     # unable to hide a WAIT in place of EXIT until after publication.
     head, tail = encode("MMA.PANEL", 64, 64, 16), encode("EXIT")
@@ -67,7 +69,7 @@ def malformed(root, exe):
             for z, program in enumerate(rom):
                 (path/f"program/c{z:02d}.bin").write_bytes(pack(program))
             (path/"input.bin").write_bytes(data)
-            rejected(exe, path, rom, data, "fp16")
+            rejected(exe, path, rom, data, "fp16", model)
             count += 1
     return count
 
