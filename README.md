@@ -80,3 +80,7 @@ make demo
 `make demo` 比较同一合成 BF16 模块的多种调度，末行打印 `summary.json` 的路径。该示例无需真实模型权重、外部 RTL 或网络仿真器。
 
 [整改计划与逐项验收记录](docs/remediation.zh-CN.md)
+
+### V0.3 整改验收
+
+使用 `make mixed-array` 复查 16 核混合执行与全局中止，使用 `make local-sta` 复查本地 ASAP7 控制与 FMA 路径。运行 `python -m npu.release runs/<新目录>` 登记同版本证据。默认只做定向验收，完整软件核对需追加 `--full`。当前范围与已知缺口见[逐项整改记录](docs/remediation.zh-CN.md)。
