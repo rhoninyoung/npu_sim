@@ -17,6 +17,20 @@ module core_chain_tb;
     reg [35:0] reference[0:120];
     reg [7:0] mask;
     integer sent=0, received=0, stalls=0;
+    // Two writes to ACC5 reach the tail in consecutive advancing cycles.
+    // Only the last writer can make the slot readable via forwarding.
+    task check_tail(input step,ready,busy);
+        begin
+            advance=step;
+            out_ready=ready;
+            #1;
+            if (out_dst!==5 || out_valid!==step || in_ready!==(step && ready) ||
+                pending!==(busy ? 8'h20 : 8'h00))
+                $fatal(1,"ACC5 tail step=%b ready=%b pending=%h",step,ready,pending);
+            #1 clk=1;
+            #1 clk=0;
+        end
+    endtask
     initial begin
         #1 clk=1;
         #1 clk=0;
@@ -61,6 +75,19 @@ module core_chain_tb;
             #1 clk=0;
         end
         if(sent<300 || sent!=received || stalls==0 || valid!=0) $fatal(1,"incomplete test");
-        $display("PASS checked=%0d stalls=%0d",received,stalls);
+        advance=1;
+        out_ready=1;
+        in_valid=1;
+        in_dst=5;
+        repeat (2) begin #1 clk=1; #1 clk=0; end
+        in_valid=0;
+        repeat (119) begin #1 clk=1; #1 clk=0; end
+        check_tail(1,1,1); // Older writer retires.
+        check_tail(0,1,1); // Collective freeze.
+        check_tail(1,0,1); // Output backpressure.
+        check_tail(1,1,0); // Forward on the accepting edge.
+        #1;
+        if (pending!==0 || out_valid!==0) $fatal(1,"tail did not drain");
+        $display("PASS checked=%0d stalls=%0d alias_tail=PASS",received,stalls);
     end
 endmodule

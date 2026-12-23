@@ -16,7 +16,7 @@ module npu_fp_tile #(parameter bit REFERENCE=0,
     output wire [2:0] out_dst,
     output wire [8191:0] out_acc,
     output wire [4095:0] out_store,
-    output reg [7:0] pending
+    output wire [7:0] pending
 );
     import npu_fp::*;
     function automatic [4095:0] pack16(input logic bf, input logic [8191:0] x);
@@ -43,12 +43,16 @@ module npu_fp_tile #(parameter bit REFERENCE=0,
     assign out_acc=partial[15];
     assign out_store=pack16(out_bf16,out_acc);
 
-    // The tail is readable on its accepting edge. Never lose a younger
-    // writer of an aliased destination, even across a collective freeze.
-    always @* begin
-        pending=0;
-        for (integer s=0; s<LAT; s=s+1)
-            if (valid[s] && (s<LAT-1 || !out_ready || !advance)) pending[dst[s]]=1'b1;
+    // The tail can forward on its accepting edge. A younger writer of
+    // the same slot still blocks reads. Reduce each slot independently
+    // so that stage order introduces no priority chain.
+    wire [LAT-1:0] waiting={valid[LAT-1] && !(advance && out_ready),valid[LAT-2:0]};
+    for (genvar slot=0; slot<8; slot=slot+1) begin:scoreboard
+        wire [LAT-1:0] hits;
+        for (genvar s=0; s<LAT; s=s+1) begin:stage
+            assign hits[s]=waiting[s] && dst[s]==slot[2:0];
+        end
+        assign pending[slot]=|hits;
     end
     always @(posedge clk) begin
         if (!rst_n) valid<=0;

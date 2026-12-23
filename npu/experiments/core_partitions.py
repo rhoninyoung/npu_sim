@@ -22,7 +22,7 @@ def matrix():
     ctl += part(t, "    assign out_valid", "    assign out_acc")
     ctl += part(t, "    // The tail", "    if (REFERENCE)")
     header = """input clk, rst_n, advance, out_ready, in_valid, in_bf16, input [2:0] in_dst,
-    output in_ready,out_valid,out_bf16, output [2:0] out_dst, output reg [7:0] pending"""
+    output in_ready,out_valid,out_bf16, output [2:0] out_dst, output wire [7:0] pending"""
     tags = f"""module tags({header}, output [120:0] v,m);
     localparam LAT=121;
 {ctl}
