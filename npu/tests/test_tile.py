@@ -113,6 +113,23 @@ class Tile(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"ROM drift"):
                 check_identity(path,hw)
 
+    def test_matrix_rerank(self):
+        from npu.tune import rerank_matrix
+        task=standalone("mm",[(128,128)]*2)
+        result=search(task,dtype="fp16")
+        rows=result["trials"]
+        self.assertEqual(result["selection_model"],"XY_CLOCK_STEP")
+        pair=[next(r for r in rows if r["plan"]==vars(Plan(w,2,2,"column",True,4))) for w in (3,4)]
+        self.assertEqual([r["xy_cycles"] for r in pair],[1542,1571])
+        self.assertGreater(pair[0]["cycles"],pair[1]["cycles"])
+        self.assertLessEqual(rows[result["winner"]]["xy_cycles"],1542)
+        self.assertEqual(rerank_matrix(task,pair)["extra_cycles"],29)
+        pair[0]["admission"]["rom"]="tampered"
+        with self.assertRaisesRegex(ValueError,"requires admission"):
+            rerank_matrix(task,pair)
+        mixed=search(standalone("mm_relu",[(16,16)]*2),dtype="bf16")
+        self.assertIsNone(mixed["xy"])
+
     def test_fallback(self):
         task=standalone("mm",[(32,256),(256,272)])
         result=choose(task,search(task),task.blocks)

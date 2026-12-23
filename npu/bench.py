@@ -68,7 +68,7 @@ def run_case(name,out,mesh,rtl=True):
         require(baseline==out,"schedule altered bits")
         require(out[:task.output.base*512]==original[:task.output.base*512],"input mutation")
         return judge(read_tensor(out,task.output,dtype),expected,exact=name=="square128")
-    result=search(task,gate,dtype=dtype)
+    result=search(task,gate,dtype=dtype,rank_matrix=False)
     result.update(name=name,op=op,dtype=dtype,shapes=shapes,attrs=attrs,seed=2026,
                   source="synthetic",linked=[])
     out.mkdir(parents=True)
