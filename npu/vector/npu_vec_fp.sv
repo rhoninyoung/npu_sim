@@ -22,6 +22,25 @@ package npu_vec_fp;
         end
     endfunction
 
+    function automatic logic signed [9:0] unbiased(input logic [7:0] e);
+        unbiased=|e ? $signed({2'b0,e})-10'sd127 : -10'sd126;
+    endfunction
+
+    function automatic logic signed [9:0] signed_shift(input logic [4:0] d);
+        signed_shift=$signed({5'b0,d});
+    endfunction
+
+    // Feed an already normalized magnitude to the matrix RNE packer.
+    // Clamp the right shift, retaining the sticky bit even on underflow.
+    function automatic logic [39:0] normalized_fp(input logic sign,
+            input logic signed [9:0] exp, input logic [27:0] m);
+        logic [4:0] d;
+        begin
+            d=exp>=-126 ? 0 : exp<=-157 ? 31 : 5'(-10'sd126-exp);
+            normalized_fp={2'b0,sign,exp>=-126 ? 9'(exp+10'sd127):9'd1,sticky(m,d)};
+        end
+    endfunction
+
     function automatic integer leading_zeros(input logic [23:0] x);
         begin
             leading_zeros = 0;

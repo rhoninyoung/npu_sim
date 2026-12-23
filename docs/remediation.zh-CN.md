@@ -163,6 +163,22 @@ python -m npu.experiments.core_ppa "$work/full" "$STA" --only issue_full
 
 **验收结论**　发射与依赖检查通过 500 MHz 局部验证。保留顺序发射、单 ACC 写口和原有故障优先级。矩阵主通路继续每核 16×16×16、满流水 4,096 MAC/拍，延迟 121 拍。下一项为向量与指数路径，先核对指令延迟、数值顺序和模型，再单独验收。整核物理签核仍待目标库、SRAM 宏和布局布线。
 
+#### 向量与指数 1　平方根与倒数
+
+500 MHz 开发参考下，分三步处理逐位运算、普通算术与归约、Q56 指数。将单元检查与最终 16 行分发器检查分开。所有命令在仓库根目录运行，沿用上面的环境和新目录。每步要求相关分区 SS、TT、FF 的建立与保持余量非负、TNS 为零、无负载和转换时间违例，功能与模型检查必须同时通过。
+
+- 保留 16 行，按列复用逐位开方和除法逻辑。VRSQRT 在求倒数前先舍入到 FP32。每块 VRCP、VRSQRT 分别占用 528、944 个执行拍，核内取指间隔再加两拍。P-Model 随 RTL 串行占用向量槽，搬移和存储转换沿用单独的 32 元素假设。
+- 验收要求含零、无穷、次正规数和 NaN 的 155,680 个输入在开方、倒数、倒数平方根三处逐位匹配独立 C++ 参考。已通过。向量回归 503 个请求、122,880 个有效 FP32 元素，覆盖反压、复位、两精度存回与故障注入。控制集成、基础测试和 11 项时序模型测试通过。
+- 单行 `vec_sfu` 三角通过，最小建立余量 +760.80 ps，最小保持余量 +32.06 ps。该分区只包含迭代数据通路。原始组合函数保留给算术参考和历史分区，不接入执行路径。
+
+```sh
+make test
+python -m npu.vector.check "$work/vector"
+python -m npu.sim.tests
+python -m npu.integration.tests "$work/integration"
+python -m npu.experiments.core_ppa "$work/sfu" "$STA" --only vec_sfu
+```
+
 ### P1-03　端口与利用率
 
 运行 `python -m npu.analysis.ports <新目录> <obj>/Vnpu_isa_array`。12 组 D8 逐拍模型均核对读量、写量与 FIFO 深度。单行 Decode 额外运行两精度真实 RTL。下表的两种回传为全片汇总，单位为拍。

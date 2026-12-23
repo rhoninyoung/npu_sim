@@ -18,6 +18,7 @@ if __package__ in (None, ""):
 from npu import isa, machine, tensor
 from npu.isa import require
 from npu.panel.isa import collective
+from npu.vector.timing import execution_cycles
 from npu.sim import meshsim as wire
 
 DEFAULT_BINARY = wire.DEFAULT_BINARY
@@ -41,8 +42,9 @@ class Profile:
     slave_latency: int = 50
     completion: int = 8
     vlm_words: int = 4
-    vp_lanes: int = 32
-    sfu_lanes: int = 8
+    vp_lanes: int = 16
+    sfu_lanes: int = 16
+    move_lanes: int = 32
     acc_latency: int = tensor.STAGES
     mma_interval: int = tensor.MMA_II
 
@@ -56,7 +58,7 @@ class Profile:
         require(self.tdma_interval >= 16, "endpoint requires >=16 cycles per block")
         require(min(self.tdma_start, self.completion, self.local_start, self.slave_latency) >= 0,
                 "negative latency")
-        require(min(self.vp_lanes, self.sfu_lanes, self.mma_interval, self.acc_latency) > 0,
+        require(min(self.vp_lanes, self.sfu_lanes, self.move_lanes, self.mma_interval, self.acc_latency) > 0,
                 "invalid execution profile")
         require((self.acc_latency,self.mma_interval)==(tensor.STAGES,tensor.MMA_II),
                 f"TensorCore requires {tensor.STAGES} stages and II={tensor.MMA_II}")
@@ -124,7 +126,7 @@ def decode(word, p):
     """Derive source/destination sets and per-engine service from the ISA."""
     name, args = isa.decode(word)
     d, a, b = (*args, None, None, None)[:3]
-    vp = (256 + p.vp_lanes - 1)//p.vp_lanes
+    move = (256 + p.move_lanes - 1)//p.move_lanes
     local = TILE//p.local_width
     src, dst, engine, latency, interval = (), None, "FE", 1, 1
     if name in ("TDMA_LD", "TDMA_ST"):
@@ -140,7 +142,7 @@ def decode(word, p):
             src, dst = (LOCAL+a,), d
         else:
             src, dst = (d+ACC if name == "STS" else d,), LOCAL+a
-            latency += vp
+            latency += move
     elif name in ("MMA", "MMA.Z"):
         src = (a,) if a == b else (a, b)
         if name == "MMA":
@@ -149,20 +151,21 @@ def decode(word, p):
         engine, latency, interval = "VMAT", p.acc_latency, p.mma_interval
     elif name in ("ACC2V", "V2ACC"):
         src, dst = ((ACC+a,), d) if name == "ACC2V" else ((a,), ACC+d)
-        engine, latency, interval = "MOV", vp, vp
+        engine, latency, interval = "MOV", move, move
     elif name.startswith("V"):
         if name != "VFIL":
             src = (a, b) if "b:v" in isa.OPS[name] and a != b else (a,)
         dst = d
         if name in ("VEXP", "VRCP", "VRSQRT"):
-            engine, interval = "SFU", (256 + p.sfu_lanes - 1)//p.sfu_lanes
+            engine = "SFU"
         elif name in ("VRSUM", "VRMAX"):
-            engine, interval = "RED", b  # 16 rows in parallel, lexical columns
+            engine = "RED"
         elif name in ("VTRANS", "VROW", "VCOL"):
-            engine, interval = "PERM", 16 if name == "VTRANS" else vp
+            engine = "PERM"
         else:
-            engine, interval = "VP", vp
-        latency = interval
+            engine = "VP"
+        lanes = p.sfu_lanes if engine=="SFU" else p.vp_lanes
+        latency = interval = execution_cycles(name,b,lanes)
     else:
         require(name in ("WAIT", "LOOP", "EXIT"), "missing timing rule")
     return name, d, a, b, src, dst, engine, latency, interval, sum(r < VLM for r in src), int(
@@ -209,7 +212,7 @@ def schedule(cores, p, delays, writer=None, identity=None):
     offers, ends, stats = {}, [], []
     port = vlm_cycles(p.vlm_words)
     for core, (pcs, ops, dma) in enumerate(cores):
-        front = drain = 0
+        front = drain = vector_free = 0
         matrix_writers = set()
         engines, ready, holds, tokens, busy = {}, {}, {}, {}, set()
         stall, stalls_op, counts, use = Counter(), Counter(), Counter(), Counter()
@@ -217,7 +220,12 @@ def schedule(cores, p, delays, writer=None, identity=None):
             word, inst = ops[pc]
             name, token, _, _, src, dst, engine, lat, ii, nr, nw = inst
             counts[name] += 1
-            issue = front
+            # npu_compute blocks all fetch in VECTOR until writeback.
+            # Older matrix and DMA operations can still complete.
+            issue = max(front,vector_free)
+            if issue > front:
+                stall["VECTOR"] += issue-front
+            vector = engine in ("VP", "PERM", "RED", "SFU")
             if len(busy) > 256:
                 busy = {t for t in busy if t >= front}
             txn = offer = visible = wb = ""
@@ -236,16 +244,16 @@ def schedule(cores, p, delays, writer=None, identity=None):
                 if war > issue:
                     stall["WAR"] += war-issue
                     issue = war
-            # Two dedicated full-width operand taps snapshot VLM at issue.
-            # Other units continue to share the ordinary VLM R/W port.
-            read_len = 0 if engine == "VMAT" else nr*port
+            # The two VLM taps capture both vector sources together.
+            # Even VFIL needs the command capture edge, without a VLM read.
+            read_len = (port if nr else 1) if vector else (0 if engine=="VMAT" else nr*port)
             if engine == "VMAT":
                 use["VMAT_VLM_READS"] += nr
             available = engines.get(engine, 0) - read_len
             if available > issue:
                 stall[engine] += available-issue
                 issue = available
-            if read_len:
+            if read_len and nr:
                 service = find_free(busy, issue, read_len)
                 stall["VLM"] += service-issue
                 issue = service
@@ -261,7 +269,7 @@ def schedule(cores, p, delays, writer=None, identity=None):
             start = issue+read_len
             engines[engine] = start+ii
             use[engine] += ii
-            use["VLM_R"] += read_len
+            use["VLM_R"] += read_len if nr else 0
             use["VLM_W"] += nw*port
             finish = start+lat
             end = max(issue+1, finish)
@@ -289,6 +297,8 @@ def schedule(cores, p, delays, writer=None, identity=None):
                     matrix_writers.add(dst)
                 else:
                     matrix_writers.discard(dst)
+            if vector:
+                vector_free = end
             drain = max(drain, end)
             stalls_op[name] += issue-front
             if writer:

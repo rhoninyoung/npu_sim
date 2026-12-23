@@ -18,8 +18,9 @@ sys.path.insert(0, str(ROOT))
 from npu.float.check import PKG, compile_sim, fp32, pack, run, simulate, tool
 from npu.isa import ABI, OPS, encode
 from npu.runtime import Device
+from npu.vector.timing import execution_cycles
 
-RTL = [PKG, SRC/"npu_vec_fp.sv", SRC/"npu_vector.sv"]
+RTL = [PKG, SRC/"npu_vec_fp.sv", SRC/"npu_vec_sfu.sv", SRC/"npu_vector.sv"]
 CMODEL = ROOT/"npu/cmodel/model.cpp"
 BINARY = ("VADD", "VSUB", "VMUL", "VMAX", "VMIN")
 UNARY = ("VRCP", "VRSQRT", "VTRANS", "VROUND", "VROW", "VCOL")
@@ -217,7 +218,7 @@ def check_sfu(out):
     with (out/"sfu.txt").open("w") as f:
         subprocess.run([oracle],stdout=f,check=True)
     count=2*65536+256*9*2+20000
-    compile_sim(out,"sfu_tb",RTL[:2]+[SRC/"sfu_tb.sv"])
+    compile_sim(out,"sfu_tb",RTL[:3]+[SRC/"sfu_tb.sv"])
     simulate(out,f"PASS sfu={count}")
     return {"cases":count,"seed":0x16fa32,"checked":["1/x","sqrtf(x)","1/sqrtf(x)"]}
 
@@ -244,7 +245,7 @@ def main():
         for name,bf,a,b,arg,word,codes in tests(out,rng,args.random_per_op):
             illegal=name=="REJECT"
             expected=[0]*256 if illegal else reference(name,bf,a,b,arg)
-            latency=0 if illegal else arg if name in ("VRSUM","VRMAX") else 16
+            latency=0 if illegal else execution_cycles(name,arg)
             stalls=rng.randrange(4)
             print(f"{word:016x}",bf,pack(a),pack(b),pack(expected),int(illegal),
                   latency,stalls,int(codes is not None),pack(codes,4) if codes else "0",file=stim)
@@ -263,7 +264,7 @@ def main():
     (negative/"run.vvp").write_bytes((out/"run.vvp").read_bytes())
     simulate(negative,"result mismatch case=0 lane=0",negative=True)
     sfu=check_sfu(out/"sfu")
-    sources=RTL+[SRC/"vector_tb.sv",SRC/"sfu_oracle.cpp",SRC/"sfu_tb.sv",Path(__file__),CMODEL,CMODEL.with_name("numeric.hpp"),
+    sources=RTL+[SRC/"timing.py",SRC/"vector_tb.sv",SRC/"sfu_oracle.cpp",SRC/"sfu_tb.sv",Path(__file__),CMODEL,CMODEL.with_name("numeric.hpp"),
                  ROOT/"npu/spec/isa.json",ROOT/"npu/float/check.py"]
     result={"status":"PASS","abi":ABI,"scope":"standalone vector tile, 16 FP32 lanes",
             "simulation":"Icarus","lint":"Verilator -Wall",

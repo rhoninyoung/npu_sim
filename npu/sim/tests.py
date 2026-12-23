@@ -59,8 +59,14 @@ class Timing(unittest.TestCase):
                 self.assertEqual(issue-front, int(t["stall"]))
                 self.assertGreaterEqual(issue, front)
                 self.assertGreater(end, issue)
-                self.assertEqual(issue+(0 if t["engine"]=="VMAT" else port*int(t["vlm_reads"])), int(t["exec_start"]))
-                occupied.update(range(issue, int(t["exec_start"])))
+                reads = int(t["vlm_reads"])
+                if t["engine"] in ("VP", "PERM", "RED", "SFU"):
+                    offset = port if reads else 1
+                else:
+                    offset = 0 if t["engine"]=="VMAT" else port*reads
+                self.assertEqual(issue+offset,int(t["exec_start"]))
+                if reads:
+                    occupied.update(range(issue, int(t["exec_start"])))
                 if t["wb_start"]:
                     wb = int(t["wb_start"])
                     self.assertGreaterEqual(wb, int(t["exec_end"]))
@@ -128,6 +134,8 @@ class Timing(unittest.TestCase):
         self.assertEqual(t[7]["issue"],t[6]["end"])
 
     def test_alias_war_waw_raw(self):
+        # Consecutive VFILs serialize at the vector slot. Use two loads
+        # of one VLM slot to exercise a real WAW in the LSU calendar.
         p = single("""VFIL 0,0
         VFIL 1,0
         MMA.Z 0,0,1
@@ -136,13 +144,14 @@ class Timing(unittest.TestCase):
         MMA 0,0,0
         STS 0,0
         LDS 2,0
+        LDS 2,0
         VST 1,0
         EXIT""")
         info, t, _ = self.run_case(p)
         stalls = info["per_core"][0]["stalls"]
         for hazard in ("RAW","WAW","WAR","DRAIN"):
             self.assertGreater(stalls[hazard], 0)
-        for dep, use in ((1,2), (3,4), (4,5), (5,6), (6,7), (7,8)):
+        for dep, use in ((1,2), (3,4), (4,5), (5,6), (6,7), (7,8), (8,9)):
             self.assertGreaterEqual(int(t[use]["issue"]), int(t[dep]["end"]))
         self.assertEqual(t[2]["vlm_reads"], "2")
         self.assertEqual(t[5]["vlm_reads"], "1")
@@ -158,8 +167,12 @@ class Timing(unittest.TestCase):
         p = single("\n".join(lines+["EXIT"]))
         info, t, _ = self.run_case(p)
         by_op = {r["op"]: r for r in t}
-        for op, expected in (("VEXP",32),("VRSUM",13),("VRMAX",13),("VTRANS",16),("VADD",8)):
+        for op, expected in (("VRCP",528),("VRSQRT",944),("VEXP",16),("VRSUM",13),("VRMAX",13),("VTRANS",16),("VADD",16)):
             self.assertEqual(int(by_op[op]["exec_end"])-int(by_op[op]["exec_start"]), expected)
+        stream = [r for r in t if r["core"]=="0"]
+        for a,b in zip(stream,stream[1:]):
+            if a["engine"] in ("SFU","RED","VP","PERM"):
+                self.assertEqual(int(b["issue"]),int(a["end"]))
         self.assertLess(timing.estimate(p,timing.Profile(sfu_lanes=32))["cycles"], info["cycles"])
         self.assertGreater(timing.estimate(p,timing.Profile(vlm_words=1))["cycles"], info["cycles"])
 

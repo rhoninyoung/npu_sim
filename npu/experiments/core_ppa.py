@@ -12,7 +12,7 @@ from ..isa import require, sha, write_json
 from . import asap7, core_partitions as cuts
 
 FP = "npu/float/npu_fp.sv"
-BASE = FP + " npu/vector/npu_vec_fp.sv"
+BASE = FP + " npu/vector/npu_vec_fp.sv npu/vector/npu_vec_sfu.sv"
 VEC = BASE + " npu/exp/npu_exp.sv"
 CTRL = "npu/rtl/npu_decode.sv npu/rtl/npu_core_ctrl.sv"
 DIRECT = "+strash;&get,-n;&nf;&put;buffer;upsize;dnsize;stime,-p"
@@ -35,6 +35,7 @@ def design_set(out):
         "k16":("chain", f"{FP} {out}/chain.sv", "--no-implicit-memories"),
         "column1":("col1", f"{FP} {out}/column1.sv"),
         "column2":("col2", f"{FP} {out}/column2.sv"),
+        "vec_sfu":("npu_vec_sfu", BASE),
         "vector16":("npu_vector", BASE+" npu/vector/npu_vector.sv"),
         "vector":("npu_vector", f"{BASE} {out}/row1.sv"),
         "dispatch":("npu_exp_dispatch", f"{VEC} {out}/row1.sv {out}/qrow1.sv", "-DNPU_EXPERIMENTAL_EXP"),

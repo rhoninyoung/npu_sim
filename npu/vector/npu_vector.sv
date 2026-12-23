@@ -36,6 +36,10 @@ module npu_vector (
     logic [7:0] opcode;
     logic [3:0] column, dst;
     logic [4:0] cols;
+    // All lanes finish a column together. VRCP skips the 26 sqrt steps.
+    logic [5:0] phase;
+    wire [5:0] first_phase=opcode==RCP ? 6'd26 : 6'd0;
+    wire column_done=(opcode!=RCP && opcode!=RSQRT) || phase==58;
     logic [31:0] bits;
 
     wire reduction = opcode==RSUM || opcode==RMAX;
@@ -53,6 +57,7 @@ module npu_vector (
             illegal<=0;
             column<=0;
             dst<=0;
+            phase<=0;
         end else if (accept) begin
             busy<=legal(in_word);
             pending<=!legal(in_word);
@@ -62,7 +67,11 @@ module npu_vector (
             src_a<=in_a;
             src_b<=in_b;
             column<=0;
+            phase<=in_word[63:56]==RCP ? 6'd26 : 6'd0;
+        end else if (busy && !column_done) begin
+            phase<=phase+1'b1;
         end else if (busy) begin
+            phase<=first_phase;
             column<=column+1'b1;
             if (last) begin
                 busy<=0;
@@ -84,9 +93,8 @@ module npu_vector (
             wire [31:0] sum=plus32(lhs,rhs);
             wire [31:0] product=times32(x,y);
             wire [31:0] bound=extreme(lhs,rhs,opcode!=MIN);
-            // The ISA requires two separately rounded stages for VRSQRT.
-            wire [31:0] root=sqrt32(opcode==RSQRT ? x : 32'd0);
-            wire [31:0] inv=recip32(opcode==RSQRT ? root : opcode==RCP ? x : 32'd0);
+            wire [31:0] inv;
+            npu_vec_sfu sfu(.clk,.rsqrt(opcode==RSQRT),.phase,.x,.result(inv));
             wire [31:0] rounded=widen(bf,narrow(bf,x));
             logic [31:0] selected;
             always @* begin
@@ -105,7 +113,7 @@ module npu_vector (
                 endcase
             end
             always @(posedge clk) begin
-                if (rst_n && busy) begin
+                if (rst_n && busy && column_done) begin
                     if (reduction) begin
                         acc<=selected;
                         if (last) result<={16{selected}};

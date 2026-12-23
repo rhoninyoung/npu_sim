@@ -11,10 +11,12 @@ NPU = HERE.parent
 sys.path.insert(0,str(NPU.parent))
 from npu import isa, machine
 from npu.tensor import STAGES
+from npu.vector.timing import COLUMN_CYCLES
 from npu.rtl.check import invoke, stage, tool
 
 SOURCES = [NPU / "float" / "npu_fp.sv", NPU / "float" / "npu_fp_tile.sv",
-           NPU / "vector" / "npu_vec_fp.sv", NPU / "vector" / "npu_vector.sv",
+           NPU / "vector" / "npu_vec_fp.sv", NPU / "vector" / "npu_vec_sfu.sv",
+           NPU / "vector" / "npu_vector.sv",
            NPU / "rtl" / "npu_decode.sv", NPU / "rtl" / "npu_core_ctrl.sv", HERE / "system_tb.sv"]
 SUPPORTED = {
     "TDMA_LD","TDMA_ST","WAIT","LDS","STS","VST","MMA.Z","MMA","ACC2V","V2ACC",
@@ -43,6 +45,7 @@ def rtl_build(out,blocks,parallel):
 def watchdog_limit(launch,base):
     # Worst-case chain: every MMA consumes the previous writeback.
     return max(base*(c["dynamic"]+1)+STAGES*sum(c["ops"].get(op,0) for op in ("MMA","MMA.Z"))
+               + sum(16*steps*c["ops"].get(op,0) for op,steps in COLUMN_CYCLES.items())
                for c in launch["cores"])
 
 
