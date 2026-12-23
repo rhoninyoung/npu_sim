@@ -20,7 +20,7 @@ from npu.isa import ABI, OPS, encode
 from npu.runtime import Device
 from npu.vector.timing import execution_cycles
 
-RTL = [PKG, SRC/"npu_vec_fp.sv", SRC/"npu_vec_sfu.sv", SRC/"npu_vector.sv"]
+RTL = [PKG, SRC/"npu_vec_fp.sv", SRC/"npu_vec_sfu.sv", SRC/"npu_vec_alu.sv", SRC/"npu_vector.sv"]
 CMODEL = ROOT/"npu/cmodel/model.cpp"
 BINARY = ("VADD", "VSUB", "VMUL", "VMAX", "VMIN")
 UNARY = ("VRCP", "VRSQRT", "VTRANS", "VROUND", "VROW", "VCOL")

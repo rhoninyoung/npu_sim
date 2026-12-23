@@ -167,7 +167,7 @@ class Timing(unittest.TestCase):
         p = single("\n".join(lines+["EXIT"]))
         info, t, _ = self.run_case(p)
         by_op = {r["op"]: r for r in t}
-        for op, expected in (("VRCP",528),("VRSQRT",944),("VEXP",16),("VRSUM",13),("VRMAX",13),("VTRANS",16),("VADD",16)):
+        for op, expected in (("VRCP",528),("VRSQRT",944),("VEXP",16),("VRSUM",91),("VRMAX",13),("VTRANS",16),("VADD",22),("VMUL",22),("VROUND",48)):
             self.assertEqual(int(by_op[op]["exec_end"])-int(by_op[op]["exec_start"]), expected)
         stream = [r for r in t if r["core"]=="0"]
         for a,b in zip(stream,stream[1:]):

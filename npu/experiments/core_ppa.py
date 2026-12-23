@@ -12,7 +12,7 @@ from ..isa import require, sha, write_json
 from . import asap7, core_partitions as cuts
 
 FP = "npu/float/npu_fp.sv"
-BASE = FP + " npu/vector/npu_vec_fp.sv npu/vector/npu_vec_sfu.sv"
+BASE = FP + " npu/vector/npu_vec_fp.sv npu/vector/npu_vec_sfu.sv npu/vector/npu_vec_alu.sv"
 VEC = BASE + " npu/exp/npu_exp.sv"
 CTRL = "npu/rtl/npu_decode.sv npu/rtl/npu_core_ctrl.sv"
 DIRECT = "+strash;&get,-n;&nf;&put;buffer;upsize;dnsize;stime,-p"
@@ -35,6 +35,7 @@ def design_set(out):
         "k16":("chain", f"{FP} {out}/chain.sv", "--no-implicit-memories"),
         "column1":("col1", f"{FP} {out}/column1.sv"),
         "column2":("col2", f"{FP} {out}/column2.sv"),
+        "vec_alu":("npu_vec_alu", BASE),
         "vec_sfu":("npu_vec_sfu", BASE),
         "vector16":("npu_vector", BASE+" npu/vector/npu_vector.sv"),
         "vector":("npu_vector", f"{BASE} {out}/row1.sv"),
@@ -69,7 +70,7 @@ def design_set(out):
 
 
 def direct(name):
-    return name in CONTROL or name.endswith("_fast") or name in ("vector", "dispatch")
+    return name in CONTROL or name.endswith("_fast") or name in ("vector", "dispatch", "vector_full")
 
 
 def gate_map():
@@ -111,7 +112,10 @@ opt -full
 techmap
 opt -fast
 check -assert"""
-    options = f"-script {DIRECT} " if direct(w.name) else ""
+    # In the single-row projection a weak gate can otherwise drive eight
+    # buffer inputs. Size the fanout tree before checking Liberty limits.
+    script = DIRECT.replace(";buffer;", ";buffer,-N,4;") if w.name=="vector" else DIRECT
+    options = f"-script {script} " if direct(w.name) else ""
     mapper = f"abc {options}-dont_use NOR5* -dont_use NAND5* {flags} -constr {w}/load.constr"
     if w.name=="vector16":
         mapper = f"techmap -map {w}/gates.v\nopt_clean"
@@ -472,6 +476,8 @@ def survey(out, sta, workers, only, collect=False, stage1=False):
     jobs,generated = design_set(out)
     # This large check overlaps the controller and column probes in the
     # area budget. Only build it when explicitly requested.
+    if only and "vector_full" in only:
+        jobs["vector_full"] = ("npu_vector", BASE+" npu/vector/npu_vector.sv")
     if only and "issue_full" in only:
         generated["issue_full"] = cuts.column(16, True)
         jobs["issue_full"] = ("issue_path", f"{FP} {CTRL} {out}/tags.sv {out}/issue_full.sv")

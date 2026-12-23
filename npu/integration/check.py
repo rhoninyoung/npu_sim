@@ -15,7 +15,7 @@ from npu.vector.timing import COLUMN_CYCLES
 from npu.rtl.check import invoke, stage, tool
 
 SOURCES = [NPU / "float" / "npu_fp.sv", NPU / "float" / "npu_fp_tile.sv",
-           NPU / "vector" / "npu_vec_fp.sv", NPU / "vector" / "npu_vec_sfu.sv",
+           NPU / "vector" / "npu_vec_fp.sv", NPU / "vector" / "npu_vec_sfu.sv", NPU / "vector" / "npu_vec_alu.sv",
            NPU / "vector" / "npu_vector.sv",
            NPU / "rtl" / "npu_decode.sv", NPU / "rtl" / "npu_core_ctrl.sv", HERE / "system_tb.sv"]
 SUPPORTED = {

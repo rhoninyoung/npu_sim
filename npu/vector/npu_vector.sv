@@ -39,7 +39,13 @@ module npu_vector (
     // All lanes finish a column together. VRCP skips the 26 sqrt steps.
     logic [5:0] phase;
     wire [5:0] first_phase=opcode==RCP ? 6'd26 : 6'd0;
-    wire column_done=(opcode!=RCP && opcode!=RSQRT) || phase==58;
+    // Independent columns stream through the six-stage ALU. A reduction
+    // instead waits for the rounded feedback before reading the next column.
+    wire stream=opcode==ADD || opcode==SUB || opcode==MUL;
+    wire column_done=(opcode==RCP || opcode==RSQRT) ? phase==58 :
+                     (stream || opcode==RSUM) ? phase==6 :
+                     opcode==ROUND ? phase==2 : 1'b1;
+    wire [3:0] read_column=stream ? column+phase[3:0] : column;
     logic [31:0] bits;
 
     wire reduction = opcode==RSUM || opcode==RMAX;
@@ -71,7 +77,7 @@ module npu_vector (
         end else if (busy && !column_done) begin
             phase<=phase+1'b1;
         end else if (busy) begin
-            phase<=first_phase;
+            if (!stream) phase<=first_phase;
             column<=column+1'b1;
             if (last) begin
                 busy<=0;
@@ -86,21 +92,25 @@ module npu_vector (
             logic [511:0] result;
             logic [31:0] acc;
             wire [511:0] a_line=src_a[512*row+:512], b_line=src_b[512*row+:512];
-            wire [31:0] x=a_line[32*column+:32], y=b_line[32*column+:32];
+            wire [31:0] x=a_line[32*read_column+:32], y=b_line[32*read_column+:32];
             wire [31:0] prev=(column!=0) ? acc : (opcode==RSUM ? 32'd0 : 32'hff80_0000);
             wire [31:0] lhs=reduction ? prev : x;
             wire [31:0] rhs=reduction ? x : {y[31]^(opcode==SUB),y[30:0]};
-            wire [31:0] sum=plus32(lhs,rhs);
-            wire [31:0] product=times32(x,y);
+            wire [31:0] arithmetic;
+            npu_vec_alu alu(.clk,.multiply(opcode==MUL),.x(lhs),.y(rhs),.result(arithmetic));
             wire [31:0] bound=extreme(lhs,rhs,opcode!=MIN);
             wire [31:0] inv;
             npu_vec_sfu sfu(.clk,.rsqrt(opcode==RSQRT),.phase,.x,.result(inv));
-            wire [31:0] rounded=widen(bf,narrow(bf,x));
+            reg [15:0] packed_value;
+            reg [31:0] rounded;
+            always @(posedge clk) begin
+                packed_value<=narrow(bf,x);
+                rounded<=widen(bf,packed_value);
+            end
             logic [31:0] selected;
             always @* begin
                 case (opcode)
-                    ADD,SUB,RSUM: selected=sum;
-                    MUL: selected=product;
+                    ADD,SUB,RSUM,MUL: selected=arithmetic;
                     MAX,MIN,RMAX: selected=bound;
                     RCP,RSQRT: selected=inv;
                     TRANS: selected=src_a[(column*16+row)*32+:32];

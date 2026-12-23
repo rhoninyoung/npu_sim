@@ -179,6 +179,12 @@ python -m npu.integration.tests "$work/integration"
 python -m npu.experiments.core_ppa "$work/sfu" "$STA" --only vec_sfu
 ```
 
+#### 向量与指数 2　FP32 加乘与行归约
+
+- 保持逐元素 RNE 和从左到右的 FP32 行累加顺序。VADD、VSUB、VMUL 每块 22 个执行拍，VRSUM 为 7×有效列数，VROUND 为 48 拍。每项均按独立预期逐拍验证，覆盖 1 至 16 列、相消、次正规数、反压和复位。时序契约见[向量执行单元](../npu/vector/README.md)。
+- 使用上一节的功能命令，向量测试追加 `--random-per-op 16`。743 个请求、184,320 个有效 FP32 元素、12,288 个 C-Model 存回元素和 1,083 拍反压检查通过。两种精度的控制集成各 2,579 拍，11 项时序模型测试通过。
+- 运行 `python -m npu.experiments.core_ppa "$work/alu" "$STA" --only vec_alu vector vector_full`。加乘单元最小建立余量 +85.37 ps。单行分区首次 SS 转换时间余量为 −57.53 ps，一个弱驱动门连接 8 个缓冲输入。对该分区采用 ABC 的 `buffer -N 4` 后余量 +191.47 ps。完整 16 行沿用直接映射，三角建立余量最小 +396.15 ps、保持 +28.31 ps，TNS 为零，负载及转换时间检查通过。面积 32,960.20 µm²，不含指数。
+
 ### P1-03　端口与利用率
 
 运行 `python -m npu.analysis.ports <新目录> <obj>/Vnpu_isa_array`。12 组 D8 逐拍模型均核对读量、写量与 FIFO 深度。单行 Decode 额外运行两精度真实 RTL。下表的两种回传为全片汇总，单位为拍。
