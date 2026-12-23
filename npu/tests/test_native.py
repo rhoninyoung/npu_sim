@@ -124,20 +124,20 @@ class Native(unittest.TestCase):
             self.assertEqual(sum(bool(r[8]) for r in rows),2*y*x)
 
     def test_latency_and_feedback(self):
-        for size,cycles,pressure,full in ((128,990,0,0),(320,2486,0,0),
-                                          (512,4016,34,0),(1024,16747,196,16264)):
+        for size,cycles,pressure,full in ((128,992,0,0),(320,2488,0,0),
+                                          (512,4018,34,0),(1024,16749,196,16264)):
             rom=generate(standalone("mm",[(size,size)]*2))
             info,rows=predict(rom,trace=True)
             self.assertEqual((info["cycles"],info["backpressure"],info["full_pipeline"]),
                              (cycles,pressure,full))
             self.assertEqual([r[0] for r in rows if r[4]==0],
-                             [(10 if size==128 else 12)+i*info["period"]
+                             [(12 if size==128 else 14)+i*info["period"]
                               for i in range(size//16)])
 
     def test_narrow_pressure(self):
         rom=generate(standalone("mm",[(640,32),(32,384)]))
         info,rows=predict(rom,trace=True,return_bytes=128)
-        self.assertEqual((info["max_queue"],info["backpressure"],info["cycles"]),(16,118,498))
+        self.assertEqual((info["max_queue"],info["backpressure"],info["cycles"]),(16,118,500))
         self.assertEqual(sum(row[-1] for row in rows),118)
         for row in rows:
             if row[-1]:

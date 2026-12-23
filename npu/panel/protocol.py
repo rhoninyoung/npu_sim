@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-from ..isa import emit_programs, encode, require
+from ..isa import emit_programs, encode, pack, require
 from ..runtime import Device
 from .timing import predict
 
@@ -50,9 +50,32 @@ def images(root, exe):
     return count
 
 
+def malformed(root, exe):
+    # Bypass assembler admission. In particular, the last core must be
+    # unable to hide a WAIT in place of EXIT until after publication.
+    head, tail = encode("MMA.PANEL", 64, 64, 16), encode("EXIT")
+    data = bytes(24*512)
+    count = 0
+    for core in range(16):
+        for replacement in ([head], [head, tail, tail], [tail, tail],
+                            [head, encode("WAIT", 0)], [head, tail | 1],
+                            [head | (1 << 48), tail]):
+            rom = [[head, tail] for _ in range(16)]
+            rom[core] = replacement
+            path = root/str(count)
+            (path/"program").mkdir(parents=True)
+            for z, program in enumerate(rom):
+                (path/f"program/c{z:02d}.bin").write_bytes(pack(program))
+            (path/"input.bin").write_bytes(data)
+            rejected(exe, path, rom, data, "fp16")
+            count += 1
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("exe", type=Path)
     args = parser.parse_args()
     print("PASS images", images(args.out, args.exe))
+    print("PASS malformed", malformed(args.out/"malformed", args.exe))

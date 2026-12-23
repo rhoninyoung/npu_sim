@@ -40,7 +40,7 @@ int main(int argc,char** argv) try {
         ifstream f(prog+"/c"+to_string(100+z).substr(1)+".bin",ios::binary);
         uint64_t w;
         while(f.read((char*)&w,8)) rom[z].push_back(w);
-        check(f.eof() && !rom[z].empty() && rom[z].size()<=65536,"ROM");
+        check(f.eof() && !f.gcount() && !rom[z].empty() && rom[z].size()<=65536,"ROM");
         for(int j=0;j<17;++j) d.words[(17*z+j)/32]|=uint32_t((rom[z].size()>>j)&1)<<((17*z+j)%32);
     }
     ifstream infile(argv[2],ios::binary|ios::ate);
@@ -60,12 +60,23 @@ int main(int argc,char** argv) try {
     reset(d);
     d.enable=1;fetch();
     if(pause<0) {
-        check(d.fault && !d.rd && !d.we && !d.wr && !d.issue && !d.issued,"invalid launch effects");
+        int faults=0;
+        for(int i=0;i<64 && faults<4;++i) {
+            fetch();
+            check(!d.rd&&!d.we&&!d.wr&&!d.issue&&!d.issued&&!d.retire&&
+                  !d.store&&!d.busy&&!d.done,"invalid launch effects");
+            check(!faults || d.fault,"fault cleared before reset");
+            faults+=d.fault;
+            edge(d);
+        }
+        check(faults==4,"missing sticky rejection");
+        reset(d);
         cout<<"reject\n";return 0;
     }
-    // No mode input. Inspect the image's layout after RTL chooses its path.
-    const bool panel=d.rd!=0;
+    // Only the host image layout depends on this opcode. There is no
+    // mode input to the DUT, and checked launches may delay first read.
     auto cmd=rom[0].front();
+    const bool panel=(cmd>>56)==0xd8;
     int y=(cmd>>32&65535)/64,x=(cmd>>16&65535)/64,q=((cmd&65535)+15)/16;
     vector<char> mem(32<<20,char(0xbc));
     auto address=[&](int block) {

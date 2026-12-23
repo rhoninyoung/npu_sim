@@ -4,6 +4,7 @@ from ..isa import decode, require
 from ..tensor import STAGES, MAC_PER_TILE
 from .isa import dimensions, validate
 
+CHECK_CYCLES = 2  # unanimous head, then canonical EXIT via the same ROM port
 PEAK = 16*MAC_PER_TILE
 
 
@@ -108,13 +109,14 @@ def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
         for beat in range(beats):
             returns[send+beat+2]=(65535,4*group+beat*(return_bytes//128))
     last = max(returns)
-    wall = tick = level = high = full = longest = run = 0
+    wall = CHECK_CYCLES
+    tick = level = high = full = longest = run = 0
     local = active = stalls = producer = 0
-    rows = []
+    rows = [(i,1,-1,-1,-1,0,0,-1,0,-1,0,0) for i in range(wall)] if trace else []
     while tick<=last:
         # The panel calendar advances only on enabled edges. EXIT is
         # issued by the core on the wall clock after the last edge write.
-        step = not (pause and wall and wall%pause==0)
+        step = not (pause and wall > CHECK_CYCLES and wall%pause==0)
         pressure=step and tick in blocked
         if step and not pressure:
             u = producer
@@ -158,5 +160,5 @@ def predict(programs, blocks=65536, pause=0, trace=False, *, return_bytes=256):
 
 
 def instructions(cycles):
-    return [(tick,z,pc,pc,op) for pc,(tick,op) in enumerate(((0,"MMA.PANEL"),(cycles-1,"EXIT")))
+    return [(tick,z,pc,pc,op) for pc,(tick,op) in enumerate(((CHECK_CYCLES,"MMA.PANEL"),(cycles-1,"EXIT")))
             for z in range(16)]

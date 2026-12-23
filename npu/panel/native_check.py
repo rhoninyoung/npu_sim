@@ -22,8 +22,8 @@ from ..tile.aot import Gemm
 from ..tile.cycles import simulate
 from .check import CASES, match, sources
 from .isa import collective
-from .timing import predict
-from .protocol import images
+from .timing import CHECK_CYCLES, predict
+from .protocol import images, malformed
 
 CASES_NATIVE = dict(CASES, wrap=(512,512,32), fringe=(448,320,113), single=(64,64,1),
                     asymmetric=(128,576,128), cartesian=(256,256,128),
@@ -100,7 +100,7 @@ def verify(exe,out,rom,blocks,dt,pause,return_bytes=256):
         match(dest/"trace.csv",rows)
         if primary and not pause:
             match(out/"prediction/panel.csv",rows)
-        timeline=[(t,z,pc) for pc,t in enumerate((0,info["cycles"]-1)) for z in range(16)]
+        timeline=[(t,z,pc) for pc,t in enumerate((CHECK_CYCLES,info["cycles"]-1)) for z in range(16)]
     else:
         info=dict(cycles=ticks)
     if primary and not pause:
@@ -216,7 +216,7 @@ def main(root,archive=None):
         pauses=[job.result() for job in stress]
         alternatives=[job.result() for job in narrow]
     exact=[cancellation(root,exe,dt,split) for dt in ("fp16","bf16") for split in (False,True)]
-    rejected=negative(root,exe)
+    rejected=negative(root,exe)+malformed(root/"malformed",exe)
     image_cases=images(root/"images",exe)
     require(before==fingerprint(),"source changed during test")
     for a,b in zip(results[::2],results[1::2]):
