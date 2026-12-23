@@ -16,6 +16,10 @@ BASE = FP + " npu/vector/npu_vec_fp.sv npu/vector/npu_vec_sfu.sv npu/vector/npu_
 VEC = BASE + " npu/exp/npu_exp.sv npu/exp/npu_exp_lane.sv"
 CTRL = "npu/rtl/npu_decode.sv npu/rtl/npu_core_ctrl.sv"
 DIRECT = "+strash;&get,-n;&nf;&put;buffer;upsize;dnsize;stime,-p"
+# Keep the normal ABC logic optimizations for the paired routers. Only
+# change buffer -N from its default to 4 to protect the loaded select nets.
+PAIR_MAP = ("+strash;&get,-n;&fraig,-x;&put;scorr;dc2;dretime;strash;&get,-n;"
+            "&dch,-f;&nf;&put;buffer,-N,4;upsize;dnsize;stime,-p")
 CONTROL = {"ctrl_direct", "issue_direct", "issue_full", "ctrl_external", "issue_external", "issue_pending"}
 COMB = {"decode", "packin", "packout"}
 CORNERS = ("SS", "TT", "FF")
@@ -123,6 +127,8 @@ check -assert"""
     # driving eight buffer inputs violated max slew in the single row.
     script = DIRECT.replace(";buffer;", ";buffer,-N,4;") if w.name in ("vector","dispatch","dispatch_full") else DIRECT
     options = f"-script {script} " if direct(w.name) else ""
+    if w.name=="fabric_pair":
+        options = f"-script {PAIR_MAP} "
     mapper = f"abc {options}-dont_use NOR5* -dont_use NAND5* {flags} -constr {w}/load.constr"
     if w.name=="vector16":
         mapper = f"techmap -map {w}/gates.v\nopt_clean"
@@ -285,6 +291,8 @@ def summary_area(w, top, lib):
         recomputed = sum(lib[cell]*count for cell,count in table.items())
         require(abs(value-recomputed)<0.00001, f"Area mismatch {w}: {recomputed} vs {value}")
     mapping = "primitive" if w.name=="vector16" else "direct" if direct(w.name) else "default"
+    if w.name=="fabric_pair":
+        mapping = "buffer4"
     return dict(name=w.name,top=top,abc=mapping,
                 cells=stats["num_cells"],ff=sum(ff.values()),area_um2=area,seq_um2=seq,
                 undriven_coord_bits=len(warnings))

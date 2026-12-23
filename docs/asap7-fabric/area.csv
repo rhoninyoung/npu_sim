@@ -1,0 +1,7 @@
+name,top,abc,cells,ff,area_um2,seq_um2,undriven_coord_bits
+bridge,bridge,default,10035,2219,1175.877,647.0604,0
+fabric_pair,fabric_pair,buffer4,151837,23604,16387.94916,6882.9264,0
+ni,npu_ni,default,1163,145,123.79878,42.282,0
+router1057,npu_xy,default,60264,10605,7236.21438,3092.418,0
+router30,npu_xy,default,2177,335,253.93986,97.686,0
+slice,npu_slice,default,5201,1269,667.9098,370.0404,0
