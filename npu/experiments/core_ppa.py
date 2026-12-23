@@ -102,8 +102,8 @@ def synthesis(w, top, src, opts=""):
     flags = asap7.mapping_flags()
     frontend = f"read_slang -j 1 --top {top} {opts} {src}"
     flow = f"{frontend}\nsynth -top {top} -noabc"
-    if w.name == "vector16":
-        # Skip the quadratic SAT search for sharing shifters across 16 rows.
+    if w.name in ("vector16", "fabric_pair"):
+        # Avoid quadratic SAT searches across independent rows or routers.
         flow += " -noshare"
     if w.name in CONTROL:
         # The generic shift mapper must expand the original 16,384-bit valid vector.
@@ -485,7 +485,11 @@ def survey(out, sta, workers, only, collect=False, stage1=False):
     if stage1 and not only:
         for name in ("vector_full","dispatch_full","vec_sfu","vec_alu","exp_lane"):
             del jobs[name]
-    # Full issue overlaps the controller and storage terms. Opt in by name.
+    # Combined partitions overlap other area terms. Opt in by name.
+    if only and "fabric_pair" in only:
+        # Includes both endpoints and three bidirectional router links.
+        jobs["fabric_pair"] = ("fabric_pair", f"npu/fabric/npu_ni.sv {out}/bridge.sv "
+                               "npu/fabric/npu_xy.sv npu/fabric/npu_slice.sv npu/experiments/fabric_pair.sv")
     if only and "issue_full" in only:
         generated["issue_full"] = cuts.column(16, True)
         jobs["issue_full"] = ("issue_path", f"{FP} {CTRL} {out}/tags.sv {out}/issue_full.sv")
@@ -498,6 +502,17 @@ def survey(out, sta, workers, only, collect=False, stage1=False):
         if path in sources:
             file_text(path,source,collect)
 
+    pair_check = None
+    if "fabric_pair" in jobs:
+        bench = Path("npu/experiments/fabric_pair_tb.sv")
+        sources.update((bench, Path("npu/tile/npu_tile.sv")))
+        binary = out/"fabric_pair.vvp"
+        run_log(["iverilog","-g2012","-s","fabric_pair_tb","-o",binary,
+                 *jobs["fabric_pair"][1].split(),bench],out/"fabric_compile.log")
+        run_log(["vvp",binary],out/"fabric.log")
+        pair_check = (out/"fabric.log").read_text().strip()
+        require(pair_check=="PASS fabric planes=3 local_writes=16 local_reads=16 shared_beats=4",
+                "Incomplete DMA path check")
     full_issue = None
     if "issue_full" in jobs:
         full_issue = issue_check(out,jobs["issue_full"][1])
@@ -543,7 +558,8 @@ def survey(out, sta, workers, only, collect=False, stage1=False):
     write_json(out/"manifest.json",dict(
         scope="Pre-layout standard-cell partitions only. No extracted wires or CTS.",
         setup_uncertainty_ps=100,hold_uncertainty_ps=0,period_ps=[1e6/f for f in clocks],load_ff=3,input_slew_ps=20,
-        projection=projection,full_issue=full_issue,technology=asap7.provenance(),failed_screens=failing,
+        projection=projection,full_issue=full_issue,fabric_pair=pair_check,
+        technology=asap7.provenance(),failed_screens=failing,
         inputs={str(p):sha(p) for p in inputs},
         gate_check=sha(folder("vector16")/"gates.log") if "vector16" in jobs else None,
         blocks={name:{f:sha(folder(name)/f) for f in

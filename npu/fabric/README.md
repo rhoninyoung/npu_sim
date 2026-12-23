@@ -18,3 +18,18 @@ python3 npu/fabric/cluster.py "$s/cluster"
 ```
 
 [联合计时模型](../sim/README.md) 保留 BookSim2 的事务接口、端点与打包时延。RTL 使用这里的直接分离通道。两者没有完成周期相关性校准。体系结构决策见[整芯片审视](../ARCHITECTURE.zh-CN.md)。
+
+## 500 MHz 互联验收
+
+`python -m npu.fabric.cluster "$s/cluster"` 在 16 核置换之前运行[单路由器检查](router_tb.sv)。在节点 7 对 30 位和 1,057 位各遍历 5 个输出、5 个轮询起点和 32 种请求集合。每种组合先通过一次实际传输设定起点，再同拍出入队。阻塞期间所有输入继续送入一拍，检查新请求不能抢占、两项队列满时关闭接收、放行后按轮询顺序排空。最后在满队列和锁定授权下复位。每种位宽要求 800 组通过，排空 6,000 拍数据，不含设定起点的传输。
+
+[双节点分区](../experiments/fabric_pair.sv)将节点 7 的 DMA 桥与节点 6 的 Shared 切片直接接入三对相邻路由器。西侧为边界，另外五个邻接方向保留双向端口。使用与单路由器相同的时钟和负载。映射前自动运行[分区测试](../experiments/fabric_pair_tb.sv)，验证三个平面同时经过两个路由器并阻塞五拍，再通过真实端点从 Shared 块 0 读到本地块 3，写回 Shared 块 9。要求两次各 16 个 256 位本地子拍和 4 个 1,024 位 Shared 写拍数据、地址与完成令牌正确，停顿后完全排空。
+
+```sh
+source npu/env.sh
+work=$(mktemp -d runs/fabric.XXXXXXXX)
+python -m npu.experiments.core_ppa "$work/ppa" runs/elastic/OpenSTA/app/sta \
+    --only router30 router1057 ni bridge slice fabric_pair
+```
+
+验收同时检查 `manifest.json` 的 `fabric_pair`、`failed_screens["500"]` 和 `timing.csv`。要求功能测试通过，失败清单为空，各分区 SS、TT、FF 建立与保持余量非负，TNS 为零，转换时间和电容均满足库限制，未约束输出只允许已核对的常量。联合分区与单元面积重叠，不能累加。该分区保留本地存储和 Shared 存储端口，不包含存储宏、全局取消信号树或全片布线。

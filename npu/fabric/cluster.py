@@ -21,8 +21,24 @@ def parse_hex(path):
                      if line and not line.startswith("//"))
 
 
+def router_checks(out):
+    # Test both physical widths. Requests and acknowledgments share the 30-bit design.
+    cases={}
+    for width in (30,1057):
+        name=f"router{width}"
+        subprocess.run(["iverilog","-g2012","-s","router_tb","-P",f"router_tb.W={width}",
+                        "-o",name+".vvp",HERE/"npu_xy.sv",HERE/"router_tb.sv"],cwd=out,check=True)
+        run=subprocess.run(["vvp",name+".vvp"],cwd=out,text=True,capture_output=True,timeout=30)
+        (out/(name+".log")).write_text(run.stdout+run.stderr)
+        require(not run.returncode and run.stdout.strip()==f"PASS width={width} cases=800 drained=6000",
+                run.stdout+run.stderr)
+        cases[str(width)]=800
+    return cases
+
+
 def test(out):
     out.mkdir(parents=True)
+    router_cases=router_checks(out)
     rng=random.Random(20261219)
     original=bytearray(rng.randbytes(512*512))
     expected=original.copy()
@@ -75,8 +91,8 @@ def test(out):
     faults=subprocess.run(["vvp","fault.vvp"],text=True,capture_output=True,cwd=out,timeout=30)
     (out/"fault.log").write_text(faults.stdout+faults.stderr)
     require(faults.returncode==0 and "FAULT_PASS cases=5" in faults.stdout,faults.stdout+faults.stderr)
-    sources.append(negative)
-    report=dict(status="PASS",malformed_cases=5,drain="all routers and endpoints empty",cores=16,routers_per_plane=36,planes=3,requests=256,responses=256,
+    sources.extend((negative,HERE/"router_tb.sv"))
+    report=dict(status="PASS",router_cases=router_cases,malformed_cases=5,drain="all routers and endpoints empty",cores=16,routers_per_plane=36,planes=3,requests=256,responses=256,
                 data_beats=2048,bytes=2048*128,issues=sum(map(len,rom)),tb_cycles=int(match[1]),
                 wait_core_cycles=int(match[2]),cycles_all_64_tokens_live=int(match[3]),
                 checked_shared_bytes=len(expected),checked_private_bytes=len(private),
