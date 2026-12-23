@@ -1,4 +1,4 @@
-"""Reproduce the ASAP7 stage 1 per-core survey. A completed survey may contain violations."""
+"""Check ASAP7 per-core partitions at the 500 MHz development clock. A completed survey may contain violations."""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -209,7 +209,17 @@ endmodule
     require((w/"gates.log").read_text().strip()=="PASS gates=6 patterns=8","Gate check failed")
 
 
-def execute(w, job, sta, collect):
+def run_sta(w, top, sta, collect, clocks):
+    for c in CORNERS:
+        for mhz in clocks:
+            label = report_label(c, mhz)
+            tcl = w/(label+".tcl")
+            file_text(tcl, timing(w,top,c,mhz), collect)
+            if not collect:
+                run_log([sta,"-no_init","-exit",tcl],w/(label+".sta"))
+
+
+def execute(w, job, sta, collect, clocks):
     w.mkdir(exist_ok=True)
     if w.name=="vector16":
         file_text(w/"gates.v",gate_map(),collect)
@@ -218,12 +228,7 @@ def execute(w, job, sta, collect):
     file_text(w/"map.ys", synthesis(w,*job), collect)
     if not collect:
         run_log([asap7.YOSYS, "-s", w/"map.ys"], w/"map.log")
-    for c in CORNERS:
-        tcl = w/(c+".tcl")
-        file_text(tcl, timing(w,job[0],c), collect)
-        if not collect:
-            run_log([sta, "-no_init", "-exit", tcl], w/(c+".sta"))
-        target_sta(w,job[0],sta,c,collect)
+    run_sta(w,job[0],sta,collect,clocks)
     print(w.name, flush=True)
 
 
@@ -279,16 +284,13 @@ def path_fields(block):
     return points
 
 
-def target_sta(w, top, sta, c, collect):
-    tcl = w/(c+"-813.tcl")
-    file_text(tcl, timing(w,top,c,813), collect)
-    if not collect:
-        run_log([sta,"-no_init","-exit",tcl],w/(c+"-813.sta"))
+def report_label(c, mhz):
+    # Preserve the unsuffixed filenames of the archived stage-one run.
+    return c if mhz==1000 else f"{c}-{mhz}"
 
 
 def timing_row(w,c,mhz=1000):
-    suffix = "" if mhz==1000 else f"-{mhz}"
-    text = (w/(c+suffix+".sta")).read_text()
+    text = (w/(report_label(c,mhz)+".sta")).read_text()
     require("Error" not in text and "time 1ps" in text and "capacitance 1fF" in text,
             f"Invalid STA output for {w} {c}")
     before,rest = text.split("BEGIN IO")
@@ -419,19 +421,14 @@ def check_tree(source, dest):
     return len(roots)
 
 
-def fanout_trial(out, sta, collect, raw, lib):
+def fanout_trial(out, sta, collect, raw, lib, clocks):
     w = out/"fanout6"
     w.mkdir(exist_ok=True)
     source = out/"struct/vector16/mapped.v"
     if not collect:
         buffer_vector(source,w/"mapped.v")
     n = check_tree(source,w/"mapped.v")
-    for c in CORNERS:
-        tcl = w/(c+".tcl")
-        file_text(tcl,timing(w,raw["top"],c),collect)
-        if not collect:
-            run_log([sta,"-no_init","-exit",tcl],w/(c+".sta"))
-        target_sta(w,raw["top"],sta,c,collect)
+    run_sta(w,raw["top"],sta,collect,clocks)
     return dict(raw,name="fanout6",abc="primitive+buffers",cells=raw["cells"]+n,
                 area_um2=round(raw["area_um2"]+n*lib["BUFx2_ASAP7_75t_R"],6))
 
@@ -458,7 +455,8 @@ def budget(rows):
     return result
 
 
-def survey(out, sta, workers, only, collect=False):
+def survey(out, sta, workers, only, collect=False, stage1=False):
+    clocks = (1000,813) if stage1 else (500,)
     jobs,generated = design_set(out)
     if only:
         require(set(only)<=jobs.keys(), f"Unknown blocks {set(only)-jobs.keys()}")
@@ -475,43 +473,45 @@ def survey(out, sta, workers, only, collect=False):
     if "vector16" in jobs:
         folder("vector16").parent.mkdir(exist_ok=True)
     with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(lambda name:execute(folder(name),jobs[name],sta,collect), jobs))
+        list(pool.map(lambda name:execute(folder(name),jobs[name],sta,collect,clocks), jobs))
     projection = projection_check(out) if "k16" in jobs else None
     lib = cell_areas()
     areas = [summary_area(folder(k), jobs[k][0], lib) for k in sorted(jobs)]
     if "vector16" in jobs:
         raw = next(r for r in areas if r["name"]=="vector16")
-        areas.append(fanout_trial(out,sta,collect,raw,lib))
+        areas.append(fanout_trial(out,sta,collect,raw,lib,clocks))
     times = []
     names = [r["name"] for r in areas]
     for name in names:
         for corner in CORNERS:
-            ref = timing_row(folder(name),corner)
-            goal = timing_row(folder(name),corner,813)
+            rows = [timing_row(folder(name),corner,mhz) for mhz in clocks]
+            times.extend(rows)
+            if not stage1:
+                continue
+            ref,goal = rows
             for key in ("setup_ps","all_setup_ps","hold_ps"):
                 if ref[key] == "":
                     continue
                 delta = 0 if key=="hold_ps" else 1e6/813-1000
                 require(abs(goal[key]-ref[key]-delta)<0.05, f"Period check {name}/{corner}/{key}")
-            times.extend([ref,goal])
     save_csv(out/"area.csv",areas)
     save_csv(out/"timing.csv",times)
     if not only:
         save_csv(out/"budget.csv",budget(areas))
     failing = {f:sorted({r["name"] for r in times if r["mhz"]==f and
                min(r["all_setup_ps"],r["setup_ps"] or 0,r["hold_ps"] or 0,
-                   r["slew_margin_ps"],r["cap_margin_ff"])<0}) for f in (1000,813)}
+                   r["slew_margin_ps"],r["cap_margin_ff"])<0}) for f in clocks}
     inputs = sources | {Path(__file__), Path(cuts.__file__), Path("npu/experiments/core_chain_tb.sv"),
                         Path(asap7.__file__), Path(sta)}
     write_json(out/"manifest.json",dict(
         scope="Pre-layout standard-cell partitions only. No extracted wires or CTS.",
-        setup_uncertainty_ps=100,hold_uncertainty_ps=0,period_ps=[1000,1e6/813],load_ff=3,input_slew_ps=20,
+        setup_uncertainty_ps=100,hold_uncertainty_ps=0,period_ps=[1e6/f for f in clocks],load_ff=3,input_slew_ps=20,
         projection=projection,technology=asap7.provenance(),failed_screens=failing,
         inputs={str(p):sha(p) for p in inputs},
         gate_check=sha(folder("vector16")/"gates.log") if "vector16" in jobs else None,
         blocks={name:{f:sha(folder(name)/f) for f in
                    (["mapped.v"] + ([] if name=="fanout6" else ["map.ys","map.log","stat.json"]) +
-                    [c+ext for c in CORNERS for ext in (".tcl",".sta","-813.tcl","-813.sta")])}
+                    [report_label(c,mhz)+ext for c in CORNERS for mhz in clocks for ext in (".tcl",".sta")])}
                 for name in names}))
     print(f"Completed {len(areas)} partitions, {len(times)} corner reports. Failed screens: {failing}")
 
@@ -522,12 +522,13 @@ def main():
     parser.add_argument("sta",type=Path,help="OpenSTA executable")
     parser.add_argument("--jobs",type=int,default=2)
     parser.add_argument("--only",nargs="+",help="Run a subset of the named cuts (no total)")
+    parser.add_argument("--stage1",action="store_true",help="Reproduce the archived dual-clock survey")
     args = parser.parse_args()
     require(re.fullmatch(r"runs/[a-zA-Z0-9_./-]+",str(args.out)) and ".." not in args.out.parts,
             "Use a simple relative path below runs/")
     require(args.jobs>0 and args.sta.is_file() and asap7.YOSYS.is_file(),"Check jobs or tool paths")
     args.out.mkdir(parents=True,exist_ok=False)
-    survey(args.out,args.sta,args.jobs,args.only)
+    survey(args.out,args.sta,args.jobs,args.only,stage1=args.stage1)
 
 
 if __name__=="__main__":

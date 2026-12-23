@@ -201,7 +201,7 @@ make test
 python -m npu.tile.tensor_check "$work/tensor"
 python -m npu.experiments.fma_sta "$work/fma" "$STA"
 python -m npu.experiments.control_sta "$work/control" "$STA"
-python -m npu.experiments.core_ppa "$work/survey" "$STA" --jobs 2
+python -m npu.experiments.core_ppa "$work/survey" "$STA" --stage1 --jobs 2
 ```
 
 [主入口](../npu/experiments/core_ppa.py)可追加 `--only k16 mac ctrl_direct issue_direct` 做局部复验，此时不生成总面积。全宽向量单列在输出目录的 `struct/vector16` 下。每个源分区的 `map.ys`、`map.log`、`stat.json`、`mapped.v`、各角 Tcl 和 STA 文本均保留。`fanout6` 从 `struct/vector16` 派生，复用原门数并按新增缓冲数量与单元面积计增量。无频率后缀为 1 GHz，`-813` 为本轮目标。`manifest.json` 记录库版本、输入、网表与报告哈希及失败分区。脚本正常退出表示测量和一致性检查完成，是否达标需看失败清单。对 7 个代表性分区另建目录重复综合，1 GHz 的 21 份 STA 数值一致。NI 和译码的部分连续赋值输出次序不同，核对全部赋值和单元连接均一致。改为双频检查后，另对含外置有效位表控制器的 7 个分区复跑，两批的 7 行面积记录和 42 行时序记录逐字段相同。

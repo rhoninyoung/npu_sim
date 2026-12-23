@@ -102,6 +102,19 @@ P0-04 后续长 K 双回传、暂停和双精度共 8 组全部通过。无停�
 
 学习阶段以 **500 MHz（2 ns）** 作为开发参考。优先验证 C-Model 与 RTL 的数值一致性、访存顺序和流水行为。按需查看具体路径，暂不开展追频优化，也不以整核时序签核作为日常开发的前置条件。已有结果保留在[阶段一实验记录](asap7-stage1.zh-CN.md)。
 
+#### 500 MHz 局部检查
+
+在仓库根目录按[阶段一工具说明](asap7-stage1.zh-CN.md)准备 ASAP7 和 OpenSTA。日常检查只跑一个周期，使用 `--only` 选择受影响分区。历史双频实验需显式指定 `--stage1`。
+
+```sh
+source npu/env.sh
+work=$(mktemp -d runs/issue.XXXXXXXX)
+STA=runs/elastic/OpenSTA/app/sta
+python -m npu.experiments.core_ppa "$work/decode" "$STA" --only decode
+```
+
+验收要求每个分区在 `timing.csv` 中只有 SS、TT、FF 各一行，频率均为 500 MHz。`manifest.json` 应只有 2,000 ps 一个周期，网表、输入和报告摘要可复核。译码器已通过以上检查。脚本正常退出表示完成测量。判定局部时序通过还需检查 `failed_screens["500"]` 为空列表、适用的建立与保持余量非负、TNS 为零，且无未约束的有效端点。零外部延迟、理想时钟和无布线寄生的假设仅适用于当前分区。
+
 ### P1-03　端口与利用率
 
 运行 `python -m npu.analysis.ports <新目录> <obj>/Vnpu_isa_array`。12 组 D8 逐拍模型均核对读量、写量与 FIFO 深度。单行 Decode 额外运行两精度真实 RTL。下表的两种回传为全片汇总，单位为拍。
